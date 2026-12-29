@@ -6,8 +6,6 @@ import { getPublicSupabaseEnv } from "@/lib/supabase/env";
 
 /**
  * Refresh Supabase Auth session in middleware.
- * IMPORTANT: On Edge (Vercel), `request.cookies` is read-only — never call
- * `request.cookies.set`. Only mutate `NextResponse.cookies` (see Supabase SSR docs).
  */
 export async function updateSession(request: NextRequest) {
   const { url, anon } = getPublicSupabaseEnv();
@@ -24,6 +22,14 @@ export async function updateSession(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
+        // Pass refreshed cookies on to this request so the page doesn't reuse a spent token.
+        try {
+          cookiesToSet.forEach(({ name, value }) => {
+            request.cookies.set(name, value);
+          });
+        } catch {
+          /* The response cookies below still reach the browser. */
+        }
         supabaseResponse = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) => {
           supabaseResponse.cookies.set(name, value, options);

@@ -1,18 +1,21 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 
+import { CallButton } from "@/components/CallButton";
 import { RunHunterWorkflowButton } from "@/components/RunHunterWorkflowButton";
+import { leadHref, queueHref, statusLabel } from "@/lib/lead-queue";
 import { auditHintFromLead, hunterPitchFromLead, leadChannel } from "@/lib/lead-ux";
 import { createClient } from "@/lib/supabase/server";
 import type { OutboundLead } from "@/lib/types";
 import { isLeadStatus, LEAD_STATUSES } from "@/lib/types";
-import { telHref } from "@/lib/phone";
+import { isMobileDevice } from "@/lib/phone";
 
 interface PageProps {
   searchParams: Promise<{ status?: string; source?: string; q?: string; limit?: string }>;
 }
 
 function sanitizeIlike(q: string): string {
-  return q.replace(/[%_]/g, "").slice(0, 80);
+  return q.replace(/[%_,()"\\*]/g, " ").trim().slice(0, 80);
 }
 
 export default async function QueuePage({ searchParams }: PageProps) {
@@ -21,7 +24,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
   const source = sp.source?.trim() || "";
   const qRaw = sp.q?.trim() || "";
   const q = sanitizeIlike(qRaw);
-  const limitNum = Math.min(100, Math.max(1, parseInt(sp.limit ?? "10", 10) || 10));
+  const limitNum = Math.min(100, Math.max(1, parseInt(sp.limit ?? "25", 10) || 25));
 
   const supabase = await createClient();
 
@@ -48,33 +51,54 @@ export default async function QueuePage({ searchParams }: PageProps) {
   }
 
   const rows = (leads ?? []) as OutboundLead[];
+  const mobile = isMobileDevice((await headers()).get("user-agent"));
+
+  const { data: all } = await supabase.from("outbound_leads").select("status").limit(2000);
+  const counts = new Map<string, number>();
+  for (const r of (all ?? []) as { status: string }[]) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Outbound queue</h1>
         <p className="text-sm text-slate-600">
-          Call leads show a green dial button; email leads show violet email. Open a card for the
-          step-by-step playbook.
+          Open a lead to audit it, call, and log the outcome.
         </p>
       </div>
 
       <RunHunterWorkflowButton />
 
-      <form className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2" method="get">
+      <nav aria-label="Lead status" className="flex flex-wrap gap-2">
+        {LEAD_STATUSES.filter((s) => s === "new" || s === status || counts.get(s)).map((s) => (
+          <Link
+            key={s}
+            href={queueHref(s)}
+            aria-current={s === status ? "page" : undefined}
+            className={`flex min-h-[44px] items-center rounded-full px-4 text-sm font-semibold ${
+              s === status ? "bg-slate-900 text-white" : "bg-white text-slate-800 ring-1 ring-slate-300"
+            }`}
+          >
+            {statusLabel(s)} ({counts.get(s) ?? 0})
+          </Link>
+        ))}
+      </nav>
+
+      <details open={Boolean(source || qRaw || sp.limit)} className="rounded-xl border border-slate-200 bg-white px-4">
+      <summary className="cursor-pointer py-3 text-sm font-medium text-slate-700">Search and filters</summary>
+      <form className="grid gap-3 pb-4 sm:grid-cols-2" method="get">
         <label className="text-sm">
           <span className="mb-1 block font-medium text-slate-700">Status</span>
-          <select name="status" defaultValue={status} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+          <select name="status" defaultValue={status} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base">
             {LEAD_STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {statusLabel(s)}
               </option>
             ))}
           </select>
         </label>
         <label className="text-sm">
           <span className="mb-1 block font-medium text-slate-700">Limit</span>
-          <select name="limit" defaultValue={String(limitNum)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+          <select name="limit" defaultValue={String(limitNum)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base">
             {[10, 25, 50, 100].map((n) => (
               <option key={n} value={n}>
                 {n}
@@ -88,12 +112,12 @@ export default async function QueuePage({ searchParams }: PageProps) {
             name="source"
             defaultValue={source}
             placeholder="e.g. hunter_weak_presence"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
           />
         </label>
         <label className="text-sm sm:col-span-2">
           <span className="mb-1 block font-medium text-slate-700">Search name / phone / company / email</span>
-          <input name="q" defaultValue={qRaw} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input name="q" defaultValue={qRaw} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base" />
         </label>
         <div className="sm:col-span-2">
           <button type="submit" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white">
@@ -101,11 +125,12 @@ export default async function QueuePage({ searchParams }: PageProps) {
           </button>
         </div>
       </form>
+      </details>
 
       <ul className="space-y-3">
         {rows.length === 0 ? (
           <li className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-600">
-            No leads match. Run Hunter or wait for the webhook.
+            {status === "new" && !source && !q ? "No new leads. Run Hunter to find more." : "No leads match these filters."}
           </li>
         ) : (
           rows.map((lead) => {
@@ -113,7 +138,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
             const audit = auditHintFromLead(lead);
             const hunterPitch = hunterPitchFromLead(lead);
             const mailto = lead.email
-              ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
+              ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Quick question for ${lead.company || lead.name}`)}`
               : null;
 
             return (
@@ -124,7 +149,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-48 break-words">
                     <div className="mb-1 flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
@@ -143,14 +168,14 @@ export default async function QueuePage({ searchParams }: PageProps) {
                         {audit.label}
                       </span>
                     </div>
-                    <Link href={`/leads/${lead.id}`} className="text-lg font-semibold text-indigo-700">
+                    <Link href={leadHref(lead.id, status)} className="text-lg font-semibold text-indigo-700">
                       {lead.name}
                     </Link>
                     {lead.company && lead.company !== lead.name ? (
                       <p className="text-sm text-slate-600">{lead.company}</p>
                     ) : null}
-                    <p className="text-xs uppercase tracking-wide text-slate-500">
-                      {lead.status} · {lead.source ?? "—"}
+                    <p className="text-xs text-slate-500">
+                      {statusLabel(lead.status)}{lead.source ? ` · ${lead.source}` : ""}
                     </p>
                     {hunterPitch ? (
                       <p className="mt-1 text-xs font-medium text-indigo-800">{hunterPitch}</p>
@@ -163,12 +188,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
                   </div>
                   <div className="flex shrink-0 flex-col gap-2">
                     {channel === "call" ? (
-                      <a
-                        href={telHref(lead.phone_normalized)}
-                        className="min-h-[44px] min-w-[44px] rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-bold text-white"
-                      >
-                        Call
-                      </a>
+                      <CallButton phone={lead.phone} phoneNormalized={lead.phone_normalized} initialMobile={mobile} compact />
                     ) : mailto ? (
                       <a
                         href={mailto}
@@ -182,10 +202,10 @@ export default async function QueuePage({ searchParams }: PageProps) {
                       </span>
                     )}
                     <Link
-                      href={`/leads/${lead.id}`}
-                      className="rounded-xl border border-slate-300 px-3 py-2 text-center text-xs font-semibold text-slate-700"
+                      href={leadHref(lead.id, status)}
+                      className="flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold text-slate-700"
                     >
-                      Open playbook
+                      Open lead
                     </Link>
                   </div>
                 </div>

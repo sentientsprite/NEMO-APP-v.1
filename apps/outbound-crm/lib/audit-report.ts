@@ -33,6 +33,7 @@ export type CrmAuditReport = {
     source?: string | null;
     profile?: { platform?: string; url?: string } | null;
     pagesChecked?: string[];
+    renderMode?: string;
     finalUrl?: string;
     emails?: string[];
     findings?: AuditFinding[];
@@ -343,6 +344,10 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
   if (candidate) {
     warnings.push(`They may have a website at ${candidate}. Check it before saying they don't have one. If it's theirs, enter it above and rerun the audit.`);
   }
+  const partialRender = presence === "audited" && site.renderMode === "raw-fallback";
+  if (partialRender) {
+    warnings.push("Their website loads its content with JavaScript and couldn't be fully read, so some website checks were skipped. Rerun the audit to try again.");
+  }
   // Anything concluded from a doubtful listing is doubtful too.
   const siteFromListing = noOwnWebsite || site.source === "listing";
 
@@ -394,6 +399,7 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
           group !== "other" &&
           !NOT_FOR_OPENER.has(id) &&
           !shakyListing &&
+          !(partialRender && (group === "seo" || group === "marketing" || id === "listing_phone_match")) &&
           !closed,
       });
     }
@@ -442,6 +448,8 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
   }
   const pages = arr(site.pagesChecked).map(safeUrl).filter((p): p is string => Boolean(p));
   fact("Pages checked", pages.join(", "));
+  if (site.renderMode === "rendered") fact("How the site was read", "In a browser, after its JavaScript loaded");
+  if (partialRender) fact("How the site was read", "Partly. Its JavaScript content didn't load");
   fact("Email on website", arr(site.emails).map(str).filter(Boolean).slice(0, 3).join(", "));
   if (o && !o.skipped) {
     const rankText = (own: number | null | undefined, any: number | null | undefined, n: number | undefined) => {

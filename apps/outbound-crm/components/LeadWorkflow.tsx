@@ -1,18 +1,13 @@
-import {
-  addNoteForm,
-  logCallAttemptForm,
-  logLadderEventForm,
-  updateLeadStatusForm,
-} from "@/app/actions/leads";
 import { AuditResults, AuditTalkingPoints } from "@/components/AuditResults";
+import { CallButton } from "@/components/CallButton";
 import { LeadGbpPanel } from "@/components/LeadGbpPanel";
+import { LeadOutcomeForm } from "@/components/LeadOutcomeForm";
 import { RunAuditButton } from "@/components/RunAuditButton";
 import { hostOf, publicAuditGaps, readAuditView, safeUrl } from "@/lib/audit-report";
+import { activityLabel, formatTime, statusLabel, type NextLead } from "@/lib/lead-queue";
 import { resolveLeadProfile, type PreCallGap } from "@/lib/lead-profile";
 import { leadChannel, resolveAuditStatus, type AuditStatus } from "@/lib/lead-ux";
-import { telHref } from "@/lib/phone";
 import type { OutboundActivity, OutboundLead } from "@/lib/types";
-import { LADDER_EVENT_TYPES, LEAD_STATUSES } from "@/lib/types";
 
 function StepShell({
   n,
@@ -132,9 +127,15 @@ function gapsFromCallTrackActivity(activity: OutboundActivity | undefined): PreC
 export function LeadWorkflow({
   lead,
   activities,
+  mobile = false,
+  queue = "new",
+  next = null,
 }: {
   lead: OutboundLead;
   activities: OutboundActivity[];
+  mobile?: boolean;
+  queue?: string;
+  next?: NextLead | null;
 }) {
   const channel = leadChannel(lead);
   const audit = resolveAuditStatus(lead);
@@ -142,7 +143,7 @@ export function LeadWorkflow({
   const view = readAuditView(profile?.crm_audit);
   const visitorGaps = view ? null : publicAuditGaps(profile?.instant_audit);
   const mailto = lead.email
-    ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
+    ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Quick question for ${lead.company || lead.name}`)}`
     : null;
   const latestReport = activities.find((a) => a.type === "pre_call_report");
   const gaps = gapsFromCallTrackActivity(latestReport);
@@ -150,7 +151,7 @@ export function LeadWorkflow({
   let step = 1;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 break-words">
       <header
         className={`rounded-2xl border p-5 shadow-sm ${
           channel === "email" ? "border-violet-200 bg-violet-50/50" : "border-emerald-200 bg-emerald-50/40"
@@ -159,8 +160,8 @@ export function LeadWorkflow({
         <div className="flex flex-wrap items-center gap-2">
           <ChannelBadge channel={channel} />
           <AuditBadge audit={audit} />
-          <span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-medium capitalize text-slate-700">
-            {lead.status.replace(/_/g, " ")}
+          <span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-medium text-slate-700">
+            {statusLabel(lead.status)}
           </span>
           {lead.source ? (
             <span className="rounded-full bg-white/80 px-2.5 py-1 font-mono text-xs text-slate-500">
@@ -239,16 +240,17 @@ export function LeadWorkflow({
           leadId={lead.id}
           rerunLabel={audit.done ? "Re-run Audit" : "Run Audit"}
           manualWebsite={view?.manualWebsite ?? null}
+          reportId={view?.reportId ?? null}
           offerWebsite={!hostOf(profile?.website) || Boolean(view && (!view.website || view.noOwnWebsite))}
         />
         {view ? (
           <>
             <h3 className="mb-2 mt-4 text-sm font-bold text-slate-900">Talking points for the call</h3>
             <AuditTalkingPoints view={view} />
-            <div className="mt-5 border-t border-indigo-200">
-              <h3 className="mt-4 text-sm font-bold uppercase tracking-wide text-slate-600">Full audit</h3>
+            <details className="mt-4 border-t border-indigo-200">
+              <summary className="cursor-pointer py-3 text-sm font-bold uppercase tracking-wide text-slate-700">Full audit</summary>
               <AuditResults view={view} />
-            </div>
+            </details>
           </>
         ) : null}
       </StepShell>
@@ -279,39 +281,8 @@ export function LeadWorkflow({
       )}
 
       {channel === "call" ? (
-        <StepShell n={step++} title="Call" hint="Dial with talking point #1 ready." accent="emerald">
-          <a
-            href={telHref(lead.phone_normalized)}
-            className="inline-flex min-h-[52px] w-full items-center justify-center rounded-xl bg-emerald-600 px-6 py-3 text-lg font-bold text-white sm:w-auto"
-          >
-            Call now — {lead.phone}
-          </a>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <form action={logCallAttemptForm}>
-              <input type="hidden" name="leadId" value={lead.id} />
-              <input type="hidden" name="note" value="Left voicemail" />
-              <button
-                type="submit"
-                className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white"
-              >
-                Left voicemail
-              </button>
-            </form>
-            <form action={logCallAttemptForm} className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-              <input type="hidden" name="leadId" value={lead.id} />
-              <input
-                name="note"
-                placeholder="Call note (optional)"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 ring-1 ring-slate-300"
-              >
-                Log call
-              </button>
-            </form>
-          </div>
+        <StepShell n={step++} title="Call" hint="Have your talking points ready." accent="emerald">
+          <CallButton phone={lead.phone} phoneNormalized={lead.phone_normalized} initialMobile={mobile} />
         </StepShell>
       ) : null}
 
@@ -328,7 +299,7 @@ export function LeadWorkflow({
         {mailto ? (
           <a
             href={mailto}
-            className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-700 px-6 py-3 text-base font-bold text-white sm:w-auto"
+            className="inline-flex min-h-[48px] w-full items-center justify-center break-all rounded-xl bg-violet-700 text-center px-6 py-3 text-base font-bold text-white sm:w-auto"
           >
             Email {lead.email}
           </a>
@@ -339,62 +310,9 @@ export function LeadWorkflow({
         )}
       </StepShell>
 
-      <StepShell n={step++} title="Log outcome" hint="Mark progress after the conversation.">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Conversion ladder
-        </p>
-        <div className="mb-4 flex flex-wrap gap-2">
-          {LADDER_EVENT_TYPES.map((t) => (
-            <form key={t} action={logLadderEventForm}>
-              <input type="hidden" name="leadId" value={lead.id} />
-              <input type="hidden" name="type" value={t} />
-              <button
-                type="submit"
-                className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold capitalize text-white"
-              >
-                {t.replace(/_/g, " ")}
-              </button>
-            </form>
-          ))}
-        </div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Status</p>
-        <div className="mb-4 flex flex-wrap gap-2">
-          {LEAD_STATUSES.map((s) => (
-            <form key={s} action={updateLeadStatusForm}>
-              <input type="hidden" name="leadId" value={lead.id} />
-              <input type="hidden" name="status" value={s} />
-              <button
-                type="submit"
-                className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize ${
-                  s === lead.status
-                    ? "bg-indigo-100 text-indigo-900 ring-2 ring-indigo-400"
-                    : "bg-slate-100 text-slate-800"
-                }`}
-              >
-                {s.replace(/_/g, " ")}
-              </button>
-            </form>
-          ))}
-        </div>
-        <form action={addNoteForm} className="space-y-2">
-          <input type="hidden" name="leadId" value={lead.id} />
-          <textarea
-            name="note"
-            required
-            rows={2}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            placeholder="What happened?"
-          />
-          <button
-            type="submit"
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"
-          >
-            Save note
-          </button>
-        </form>
+      <StepShell n={step++} title="Notes and outcome" hint="Record what happened, then move on.">
+        <LeadOutcomeForm key={lead.id} leadId={lead.id} status={lead.status} canCall={channel === "call"} queue={queue} next={next} />
       </StepShell>
-
-      <LeadGbpPanel lead={lead} mode="reference" />
 
       <section>
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Activity</h2>
@@ -405,8 +323,8 @@ export function LeadWorkflow({
             activities.map((a) => (
               <li key={a.id} className="rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm">
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-mono">{a.type}</span>
-                  <span>{new Date(a.created_at).toLocaleString()}</span>
+                  <span className="font-semibold">{activityLabel(a.type)}</span>
+                  <span>{formatTime(a.created_at)}</span>
                 </div>
                 {a.note ? (
                   <pre
@@ -419,7 +337,7 @@ export function LeadWorkflow({
                 ) : null}
                 {a.type === "status_change" && a.meta && "from" in a.meta && "to" in a.meta ? (
                   <p className="mt-1 text-slate-600">
-                    {String(a.meta.from)} → {String(a.meta.to)}
+                    {statusLabel(String(a.meta.from))} → {statusLabel(String(a.meta.to))}
                   </p>
                 ) : null}
               </li>
@@ -427,6 +345,15 @@ export function LeadWorkflow({
           )}
         </ul>
       </section>
+
+      {lead.notes && !lead.source?.startsWith("hunter_weak_presence") ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Details received with this lead</h2>
+          <p className="whitespace-pre-wrap text-sm text-slate-800">{lead.notes}</p>
+        </section>
+      ) : null}
+
+      <LeadGbpPanel lead={lead} mode="reference" />
     </div>
   );
 }

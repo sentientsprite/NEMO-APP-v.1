@@ -195,3 +195,24 @@ test("an unconfirmed or unreadable website is labeled honestly", () => {
   report.input.website = "https://x.com/";
   assert.match(buildAuditView({ report, businessName: "X" }).warnings[0], /Couldn't read x\.com/);
 });
+
+test("status check returns the saved report id", async () => {
+  const get = () => route.GET(new Request("https://crm.test/api/leads/audit?leadId=l1"));
+  assert.equal((await (await get()).json()).reportId, null);
+  await run();
+  assert.equal((await (await get()).json()).reportId, "report-1");
+  session.user = null;
+  assert.equal((await get()).status, 401);
+});
+
+test("partly rendered websites warn and keep page checks out of the opener", () => {
+  const { report } = auditResponse({ businessName: "X", website: "https://x.com/", maps: {} });
+  report.gaps = report.website.findings.filter((f) => f.tone === "gap");
+  report.maps.findings = [];
+  report.website.renderMode = "rendered";
+  assert.equal(buildAuditView({ report, businessName: "X" }).openerId, "seo_description");
+  report.website.renderMode = "raw-fallback";
+  const view = buildAuditView({ report, businessName: "X" });
+  assert.equal(view.openerId, null);
+  assert.match(view.warnings[0], /JavaScript/);
+});

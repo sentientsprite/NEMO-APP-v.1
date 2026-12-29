@@ -8,6 +8,13 @@ export function safeNextPath(raw: string | null | undefined, fallback = "/queue"
   return next;
 }
 
+/** Reset links only work in the browser that asked for them. */
+export function authLinkError(message: string): string {
+  return /code verifier|pkce|flow state|both auth code/i.test(message)
+    ? "That link has to be opened in the same browser where you requested it. Request a new link here, then open the email in this browser."
+    : message;
+}
+
 export const LIVE_CRM_ORIGIN = "https://outbound-crm-five.vercel.app";
 export const AUTH_CALLBACK_PATH = "/auth/callback";
 export const UPDATE_PASSWORD_PATH = "/update-password";

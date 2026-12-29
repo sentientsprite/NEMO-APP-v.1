@@ -1,3 +1,4 @@
+import { formatTime } from "@/lib/lead-queue";
 import { hasOnlyGenericTypes } from "@/lib/lead-location";
 import {
   buildPreCallGaps,
@@ -51,11 +52,7 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
     profile.has_hours == null
       ? "—"
       : profile.has_hours
-        ? profile.hours_open_now == null
-          ? "Listed"
-          : profile.hours_open_now
-            ? "Listed · open now"
-            : "Listed · closed now"
+        ? "Listed"
         : "Missing";
 
   return (
@@ -98,7 +95,7 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
       </Field>
       {profile.fetched_at ? (
         <Field label="Snapshot">
-          {new Date(profile.fetched_at).toLocaleString()}
+          {formatTime(profile.fetched_at)}
         </Field>
       ) : null}
       {profile.lvs?.grade ? (
@@ -151,7 +148,7 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
       </Field>
       {profile.organic?.fetched_at ? (
         <Field label="Organic checked">
-          {new Date(profile.organic.fetched_at).toLocaleString()}
+          {formatTime(profile.organic.fetched_at)}
         </Field>
       ) : null}
     </dl>

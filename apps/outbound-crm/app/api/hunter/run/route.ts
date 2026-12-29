@@ -4,7 +4,7 @@ import { runHunterSyncInline } from "@/lib/hunter-sync";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-/** Places + SERP can take a while; Hobby allows up to 60s. */
+/** The sync stops searching after 45s so found leads are saved in time. */
 export const maxDuration = 60;
 
 /**

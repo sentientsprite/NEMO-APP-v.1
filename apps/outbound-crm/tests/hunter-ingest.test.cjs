@@ -10,7 +10,7 @@ const setSession = (next) => Object.assign(current, next);
 
 const webhook = require("../app/api/webhooks/hunter/route.ts");
 const run = require("../app/api/hunter/run/route.ts");
-const { runHunterSyncInline } = require("../lib/hunter-sync.ts");
+const { runHunterSyncInline, rotateQueries } = require("../lib/hunter-sync.ts");
 const fixtures = require("../scripts/fixtures/test-leads.json");
 
 const DB = "https://mockdb.supabase.test";
@@ -223,4 +223,21 @@ test("/api/hunter/run requires a signed-in user", async () => {
   assert.equal(res.status, 200);
   assert.equal((await res.json()).posted, fixtures.length);
   assert.deepEqual(selfCalls(), []);
+});
+
+test("Hunter rotates searches and keeps leads found before the deadline", async () => {
+  assert.deepEqual(rotateQueries(["a", "b", "c"], "b"), ["c", "a", "b"]);
+  assert.deepEqual(rotateQueries(["a", "b"], null), ["a", "b"]);
+  usePlaces();
+  leads.push({ id: "old", external_id: "google_place:old", maps_query: "electrician West Valley City UT" });
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) =>
+    String(input).includes("place_id=place5") ? new Promise(() => {}) : real(input, init);
+  try {
+    const result = await runHunterSyncInline(5, 300);
+    assert.equal(result.posted, 4, result.error);
+    assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "roofing contractor Sandy UT");
+  } finally {
+    globalThis.fetch = real;
+  }
 });

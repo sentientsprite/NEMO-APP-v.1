@@ -18,6 +18,8 @@ require.cache["@/lib/supabase/server"] = {
   loaded: true,
   exports: { createClient: async () => ({ from: (t) => session.client.from(t), auth: { getUser: async () => ({ data: { user: session.user }, error: session.error }) } }) },
 };
+const cachePath = require.resolve("next/cache");
+require.cache[cachePath] = { id: cachePath, filename: cachePath, loaded: true, exports: { revalidatePath: () => {} } };
 require.extensions[".ts"] = (mod, filename) => {
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     fileName: filename,

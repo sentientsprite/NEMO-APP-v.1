@@ -1,13 +1,31 @@
 import { NextResponse } from "next/server";
 
+import { readAuditView } from "@/lib/audit-report";
 import { auditLead, normalizeManualWebsite } from "@/lib/lead-audit";
 import { createClient } from "@/lib/supabase/server";
 import type { OutboundLead } from "@/lib/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const fail = (error: string, status: number) => NextResponse.json({ ok: false, error }, { status });
+
+/** GET /api/leads/audit?leadId=… lets the page pick up a result after a dropped connection. */
+export async function GET(req: Request) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authErr,
+  } = await supabase.auth.getUser();
+  if (authErr || !user) return fail("Your session expired. Sign in again and rerun the audit.", 401);
+  const leadId = new URL(req.url).searchParams.get("leadId")?.trim();
+  if (!leadId) return fail("The audit request was incomplete. Reload the page and try again.", 400);
+  const { data, error } = await supabase.from("outbound_leads").select("profile").eq("id", leadId).maybeSingle();
+  if (error) return fail("Couldn't load this lead. Try again in a moment.", 500);
+  if (!data) return fail("This lead no longer exists.", 404);
+  const view = readAuditView((data.profile as { crm_audit?: unknown } | null)?.crm_audit);
+  return NextResponse.json({ ok: true, reportId: view?.reportId ?? null });
+}
 
 /**
  * POST /api/leads/audit

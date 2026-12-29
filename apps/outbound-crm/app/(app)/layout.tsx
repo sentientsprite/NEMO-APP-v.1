@@ -19,14 +19,14 @@ export default async function AppShellLayout({ children }: { children: ReactNode
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3">
+      <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-1">
         <nav className="flex gap-4 text-sm font-semibold">
-          <Link href="/queue" className="text-indigo-600">
+          <Link href="/queue" className="py-2 text-indigo-600">
             Queue
           </Link>
         </nav>
         <form action={signOutAction}>
-          <button type="submit" className="text-sm text-slate-600 underline">
+          <button type="submit" className="py-2 text-sm text-slate-600 underline">
             Sign out
           </button>
         </form>

@@ -4,7 +4,8 @@ import { createHmac } from "node:crypto";
 import { isCrmAuditReport, type CrmAuditReport } from "@/lib/audit-report";
 
 export const AUDIT_ENDPOINT = "https://local-lead-lab.com/api/internal/audit";
-const AUDIT_TIMEOUT_MS = 48_000;
+/** Outlasts the service's 60s hard limit, which includes JavaScript rendering. */
+const AUDIT_TIMEOUT_MS = 70_000;
 
 export type MapsSnapshot = {
   placeId?: string | null;

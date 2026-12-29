@@ -13,6 +13,7 @@ const KNOWN_CITIES = [
   "South Jordan",
   "Cottonwood Heights",
   "American Fork",
+  "Spanish Fork",
   "Pleasant Grove",
   "Eagle Mountain",
   "Saratoga Springs",

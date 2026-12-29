@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { safeNextPath } from "@/lib/auth-redirect";
+import { authLinkError, safeNextPath } from "@/lib/auth-redirect";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const next = safeNextPath(nextParam, recovery ? "/update-password" : "/queue");
 
   const fail = (reason: string) => {
-    return redirectPath(`/login?error=${encodeURIComponent(reason)}`);
+    return redirectPath(`/login?error=${encodeURIComponent(authLinkError(reason))}`);
   };
 
   if (!isSupabaseConfigured()) {

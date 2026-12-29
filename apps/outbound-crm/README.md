@@ -1,4 +1,4 @@
-# Prana — Outbound CRM (MVP)
+# Nemo — Outbound CRM (MVP)
 
 Internal phone-closer CRM for **one sales rep** — **not** the customer-facing product site. Customer offerings ship on the **`nemo-app-v-1`** Vercel project; this app deploys on **`outbound-crm`** only. Leads land via **Hunter** HTTP webhook; the rep works a **queue + lead detail** UI with **`tel:`** click-to-call only (no telephony APIs). **Email is paused for v1** — optional **`mailto:`** links in the UI only; no SMTP/Resend/send.
 
@@ -130,7 +130,7 @@ curl -sS -X POST "$URL/api/webhooks/hunter" \
 
 # Run again with same phone+name, no external_id → duplicate: true
 
-# UI: sign in → Queue shows lead → open lead → Call now uses tel:
+# UI: sign in → Queue shows lead → open lead → Call uses tel: on phones and Google Voice on desktop
 ```
 
 On **mobile Safari/Chrome**, tap **Call now** — OS dialer should open with E.164 `tel:`.
@@ -170,9 +170,10 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | Lead fields | name, company, phone, email, source, status, priority, notes, assigned_to, timestamps |
 | Status enum | `new`, `contacted`, `no_answer`, `follow_up`, `qualified`, `meeting_booked`, `closed_won`, `closed_lost` |
 | Activity log | `call_attempt`, `note`, `status_change` — append-only |
-| Queue | Default: latest **new** leads (limit 10); filters: status, source, search, limit |
-| Lead detail | Prominent **`tel:`**; **`mailto:`** if email; one-click voicemail log; status buttons; notes |
-| Run Audit | Refreshes Places and search data, calls `POST https://local-lead-lab.com/api/internal/audit` with an HMAC token derived from `HUNTER_WEBHOOK_SECRET`, and stores the report at `profile.instant_audit` and talking points at `profile.crm_audit`. |
+| Queue | Default: latest **new** leads (limit 25); status tabs with counts; filters: status, source, search, limit |
+| Lead detail | **Call** uses `tel:` on phones and opens Google Voice on desktop, with a copy-number button. **`mailto:`** if email. One note box is saved with the chosen outcome, which then opens the next lead. |
+| Run Hunter | Rotates through the search list, stops searching after 45s, and saves what it found. |
+| Run Audit | Refreshes Places and search data, calls `POST https://local-lead-lab.com/api/internal/audit` with an HMAC token derived from `HUNTER_WEBHOOK_SECRET`, and stores the report at `profile.instant_audit` and talking points at `profile.crm_audit`. Waits up to 70s. |
 
 ## Non-goals (v1)
 
@@ -193,4 +194,4 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | `npm run build` | Production build |
 | `npm run start` | Production server |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | Hunter and audit tests with mocked network |
+| `npm test` | Hunter, audit, and lead flow tests with mocked network |
