@@ -5,6 +5,7 @@ import { CallButton } from "@/components/CallButton";
 import { RunHunterWorkflowButton } from "@/components/RunHunterWorkflowButton";
 import { leadHref, queueHref, statusLabel } from "@/lib/lead-queue";
 import { auditHintFromLead, hunterPitchFromLead, leadChannel } from "@/lib/lead-ux";
+import { outreachMailto } from "@/lib/outreach-mailto";
 import { createClient } from "@/lib/supabase/server";
 import type { OutboundLead } from "@/lib/types";
 import { isLeadStatus, LEAD_STATUSES } from "@/lib/types";
@@ -137,9 +138,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
             const channel = leadChannel(lead);
             const audit = auditHintFromLead(lead);
             const hunterPitch = hunterPitchFromLead(lead);
-            const mailto = lead.email
-              ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
-              : null;
+            const mailto = outreachMailto(lead);
 
             return (
               <li
