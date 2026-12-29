@@ -1,4 +1,4 @@
-import { AuditResults, AuditTalkingPoints } from "@/components/AuditResults";
+import { AuditResults, AuditTalkingPoints, CallOpener } from "@/components/AuditResults";
 import { CallButton } from "@/components/CallButton";
 import { LeadGbpPanel } from "@/components/LeadGbpPanel";
 import { LeadOutcomeForm } from "@/components/LeadOutcomeForm";
@@ -50,7 +50,7 @@ function StepShell({
   );
 }
 
-function GapList({ gaps }: { gaps: PreCallGap[] }) {
+function GapList({ gaps, canCall }: { gaps: PreCallGap[]; canCall: boolean }) {
   return (
     <ul className="mt-3 space-y-2">
       {gaps.map((g, i) => (
@@ -69,7 +69,7 @@ function GapList({ gaps }: { gaps: PreCallGap[] }) {
           <p className="font-semibold text-slate-900">
             {i === 0 ? (
               <span className="mr-2 text-xs font-bold uppercase tracking-wide text-rose-700">
-                Open with this
+                {canCall ? "Lead with this issue" : "Open with this"}
               </span>
             ) : (
               <span className="mr-2 text-xs uppercase tracking-wide text-slate-500">{g.severity}</span>
@@ -245,7 +245,7 @@ export function LeadWorkflow({
         {view ? (
           <>
             <h3 className="mb-2 mt-4 text-sm font-bold text-slate-900">Talking points for the call</h3>
-            <AuditTalkingPoints view={view} />
+            <AuditTalkingPoints view={view} canCall={channel === "call"} />
             <details className="mt-4 border-t border-indigo-200">
               <summary className="cursor-pointer py-3 text-sm font-bold uppercase tracking-wide text-slate-700">Full audit</summary>
               <AuditResults view={view} />
@@ -261,8 +261,13 @@ export function LeadWorkflow({
         hint="Talking points built from the audit."
         accent="amber"
       >
+        {channel === "call" ? (
+          <div className="mb-3">
+            <CallOpener />
+          </div>
+        ) : null}
         {gaps.length > 0 ? (
-          <GapList gaps={gaps} />
+          <GapList gaps={gaps} canCall={channel === "call"} />
         ) : (
           <p className="text-sm text-slate-600">Run the audit above to get talking points.</p>
         )}

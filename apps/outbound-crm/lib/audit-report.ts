@@ -508,6 +508,9 @@ export function talkingPoints(view: AuditView): AuditItem[] {
   return (picked.length ? picked : rest).slice(0, 4);
 }
 
+/** First thing to ask on a call, worded as in the Sales Demo Script. */
+export const CALL_OPENER = "Is now a good time to talk about your website?";
+
 export const NEUTRAL_OPENER =
   "No issue is solid enough to lead with. Open by asking how new customers usually find them.";
 
