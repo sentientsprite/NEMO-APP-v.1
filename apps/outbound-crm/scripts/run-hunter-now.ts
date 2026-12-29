@@ -1,5 +1,5 @@
 /**
- * Run Hunter inline with production env (Places + Serper + webhook).
+ * Run Hunter inline with production env (Places + Serper + Supabase service role).
  * Usage from apps/outbound-crm:
  *   vercel env pull .env.hunter.run --environment=production --yes
  *   node path/to/tsx/cli.mjs scripts/run-hunter-now.ts

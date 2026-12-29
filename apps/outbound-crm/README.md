@@ -36,7 +36,7 @@ Quick recap:
 ### RLS model (justify)
 
 - **`outbound_leads` / `outbound_activities`:** RLS allows **`authenticated`** role **full access** — single-tenant; only the rep signs in. There is no multi-org row filter.
-- **Webhook:** `POST /api/webhooks/hunter` uses **`SUPABASE_SERVICE_ROLE_KEY`** server-side only — bypasses RLS to insert leads. Never expose this key to the browser.
+- **Lead intake:** `POST /api/webhooks/hunter` and the signed-in `POST /api/hunter/run` share `lib/ingest-lead.ts`, which uses **`SUPABASE_SERVICE_ROLE_KEY`** server-side only — bypasses RLS to insert leads. Never expose this key to the browser.
 - **Alternative (not implemented):** edge-only shared password with no Supabase Auth — weaker; Supabase Auth is preferred when already on Supabase.
 
 ## Environment variables
@@ -45,7 +45,7 @@ Quick recap:
 |----------|-------|---------|
 | `NEXT_PUBLIC_SUPABASE_URL` | Client + server | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Client + server | Supabase anon key (RLS) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server only | Webhook inserts; never commit |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only | Webhook and inline Hunter inserts; never commit |
 | `HUNTER_WEBHOOK_SECRET` | Server only | `Authorization: Bearer …` on webhook |
 | `LVS_APP_URL` | Server only | Live LVS host (default `https://nemo-app-v-1.vercel.app`) |
 | `LVS_AUDIT_EMAIL` | Server only | Callback email for CRM-initiated LVS (do not use the prospect) |
@@ -197,3 +197,4 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | `npm run build` | Production build |
 | `npm run start` | Production server |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Hunter intake tests with mocked network |

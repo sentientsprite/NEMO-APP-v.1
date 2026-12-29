@@ -8,6 +8,7 @@
     "start": "next start --port 3010",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/hunter-ingest.test.cjs",
     "seed:test-leads": "node scripts/post-test-leads.mjs",
     "ensure-rep-user": "node scripts/ensure-rep-user.mjs"
   },

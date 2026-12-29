@@ -1,6 +1,7 @@
 /**
  * In-deployment Hunter sync: SERP-first Places discovery (3–5 new keepers),
- * otherwise upsert fixtures. Posts through /api/webhooks/hunter.
+ * otherwise upsert fixtures. Saves leads in-process through `ingestLead`,
+ * the same validation and save logic `/api/webhooks/hunter` uses.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,9 +13,11 @@ import {
   probeOrganicSearch,
   type OrganicFootprint,
 } from "@/lib/custom-search";
+import { INGEST_MISCONFIGURED_DETAIL, ingestLead } from "@/lib/ingest-lead";
 import type { LeadProfile } from "@/lib/lead-profile";
 import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey } from "@/lib/places";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isSupabaseServiceConfigured } from "@/lib/supabase/env";
 import {
   combineOpportunityScore,
   formatOrganicNotes,
@@ -76,20 +79,6 @@ function placesKey(): string {
   return placesApiKey();
 }
 
-function webhookSecret(): string {
-  return process.env.HUNTER_WEBHOOK_SECRET?.trim() || "";
-}
-
-function publicBaseUrl(): string {
-  const explicit = process.env.OUTBOUND_CRM_PUBLIC_URL?.trim().replace(/\/+$/, "");
-  if (explicit) return explicit;
-  const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
-  if (prod) return prod.startsWith("http") ? prod.replace(/\/+$/, "") : `https://${prod}`;
-  const vercel = process.env.VERCEL_URL?.trim();
-  if (vercel) return `https://${vercel.replace(/\/+$/, "")}`;
-  return "http://localhost:3010";
-}
-
 function isBlockedTestBusiness(name: string, placeId?: string | null): boolean {
   if (placeId && BLOCKED_PLACE_IDS.has(placeId)) return true;
   return BLOCKED_NAME_PATTERNS.some((re) => re.test(name));
@@ -117,19 +106,19 @@ async function loadKnownGooglePlaceIds(): Promise<Set<string>> {
   }
 }
 
-async function postLead(body: LeadBody): Promise<{ ok: boolean; status: number }> {
-  const secret = webhookSecret();
-  const url = `${publicBaseUrl()}/api/webhooks/hunter`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${secret}`,
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12_000),
-  });
-  return { ok: res.ok, status: res.status };
+/**
+ * Save in-process. An HTTP call to this app's own webhook is rejected by
+ * Vercel Authentication before it reaches the route.
+ */
+async function saveLead(body: LeadBody): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const result = await ingestLead(body);
+    if (result.status === 200) return { ok: true };
+    const { error, detail } = result.body;
+    return { ok: false, error: detail ? `${error}: ${detail}` : error };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 function loadFixtures(): LeadBody[] {
@@ -158,10 +147,7 @@ async function textSearch(key: string, query: string): Promise<Array<{ place_id?
 
 async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
   const key = placesKey();
-  const secret = webhookSecret();
   if (!key) return { ok: false, error: "Missing GOOGLE_PLACES_API_KEY / GOOGLE_MAPS_API_KEY" };
-  if (!secret) return { ok: false, error: "Missing HUNTER_WEBHOOK_SECRET" };
-
   const target = Math.min(TARGET_MAX, Math.max(TARGET_MIN, Math.floor(maxLeads) || TARGET_MAX));
 
   if (!isOrganicSearchConfigured()) {
@@ -304,13 +290,14 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
   const winners = rankHunterKeepers(ranked).slice(0, target);
 
   let posted = 0;
+  let saveError = "";
   for (const w of winners) {
     const website = w.profile.website;
     const mapsUrl = w.profile.maps_url;
     const rating = w.profile.rating;
     const reviews = w.profile.review_count ?? 0;
 
-    const { ok, status } = await postLead({
+    const saved = await saveLead({
       name: w.name,
       company: w.name,
       phone: w.phone,
@@ -332,10 +319,15 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
         .join(" · "),
       profile: w.profile,
     });
-    if (ok) posted++;
-    else if (status === 401) {
-      return { ok: false, error: "Hunter webhook unauthorized — HUNTER_WEBHOOK_SECRET mismatch." };
-    }
+    if (saved.ok) posted++;
+    else if (!saveError) saveError = saved.error;
+  }
+
+  if (posted === 0 && saveError) {
+    return {
+      ok: false,
+      error: `Found ${winners.length} lead(s) but could not save any (${saveError}).`,
+    };
   }
 
   if (posted === 0) {
@@ -364,9 +356,6 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
 }
 
 async function runFixtureSync(): Promise<HunterSyncResult> {
-  const secret = webhookSecret();
-  if (!secret) return { ok: false, error: "Missing HUNTER_WEBHOOK_SECRET" };
-
   let fixtures: LeadBody[];
   try {
     fixtures = loadFixtures();
@@ -375,18 +364,18 @@ async function runFixtureSync(): Promise<HunterSyncResult> {
   }
 
   let posted = 0;
-  let unauthorized = false;
+  let saveError = "";
   for (const row of fixtures) {
-    const { ok, status } = await postLead(row);
-    if (ok) posted++;
-    if (status === 401) unauthorized = true;
+    const saved = await saveLead(row);
+    if (saved.ok) posted++;
+    else if (!saveError) saveError = saved.error;
   }
 
-  if (unauthorized) {
-    return { ok: false, error: "Hunter webhook unauthorized — HUNTER_WEBHOOK_SECRET mismatch." };
-  }
   if (posted === 0) {
-    return { ok: false, error: "Fixture sync posted 0 leads." };
+    return {
+      ok: false,
+      error: saveError ? `Fixture sync posted 0 leads (${saveError}).` : "Fixture sync posted 0 leads.",
+    };
   }
 
   return {
@@ -399,6 +388,10 @@ async function runFixtureSync(): Promise<HunterSyncResult> {
 
 /** Prefer live Places weak-presence Leadfinder; fall back to fixtures. */
 export async function runHunterSyncInline(maxLeads = TARGET_MAX): Promise<HunterSyncResult> {
+  // Stop before spending Places / SERP calls if leads cannot be saved.
+  if (!isSupabaseServiceConfigured()) {
+    return { ok: false, error: INGEST_MISCONFIGURED_DETAIL };
+  }
   if (placesKey()) {
     return runPlacesSync(maxLeads);
   }
