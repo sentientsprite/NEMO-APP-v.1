@@ -1,4 +1,5 @@
 import {
+  CALL_OPENER,
   groupIssues,
   hostOf,
   issueCountLabel,
@@ -45,10 +46,19 @@ function Evidence({ item }: { item: AuditItem }) {
   );
 }
 
-function Issue({ item, opener }: { item: AuditItem; opener?: boolean }) {
+export function CallOpener() {
+  return (
+    <div className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm">
+      <p className="mb-1 text-xs font-bold uppercase tracking-wide text-emerald-800">Start the call with</p>
+      <p className="text-base font-semibold text-slate-900">“{CALL_OPENER}”</p>
+    </div>
+  );
+}
+
+function Issue({ item, opener, afterCallOpener }: { item: AuditItem; opener?: boolean; afterCallOpener?: boolean }) {
   return (
     <li className={`break-words rounded-lg border bg-white px-3 py-2 text-sm ${opener ? "border-rose-300 ring-1 ring-rose-200" : "border-slate-200"}`}>
-      {opener ? <p className="mb-1 text-xs font-bold uppercase tracking-wide text-rose-700">Open with this</p> : null}
+      {opener ? <p className="mb-1 text-xs font-bold uppercase tracking-wide text-rose-700">{afterCallOpener ? "Lead with this issue" : "Open with this"}</p> : null}
       <p className="font-semibold text-slate-900">
         <Priority p={item.priority} />
         {item.title}
@@ -82,7 +92,7 @@ function PlainList({ items }: { items: AuditItem[] }) {
   );
 }
 
-export function AuditTalkingPoints({ view }: { view: AuditView }) {
+export function AuditTalkingPoints({ view, canCall = false }: { view: AuditView; canCall?: boolean }) {
   const points = talkingPoints(view);
   return (
     <div className="space-y-2 break-words">
@@ -91,13 +101,18 @@ export function AuditTalkingPoints({ view }: { view: AuditView }) {
           {w}
         </p>
       ))}
+      {canCall ? <CallOpener /> : null}
       {!view.openerId ? (
-        <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800">{NEUTRAL_OPENER}</p>
+        <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800">
+          {canCall
+            ? "No issue is solid enough to lead with. Next, ask: “How do most new customers find you?”"
+            : NEUTRAL_OPENER}
+        </p>
       ) : null}
       {points.length ? (
         <ol className="space-y-2">
           {points.map((i) => (
-            <Issue key={i.id} item={i} opener={i.id === view.openerId} />
+            <Issue key={i.id} item={i} opener={i.id === view.openerId} afterCallOpener={canCall} />
           ))}
         </ol>
       ) : null}
