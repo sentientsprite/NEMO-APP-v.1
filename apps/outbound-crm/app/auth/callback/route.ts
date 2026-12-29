@@ -9,9 +9,12 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
  * PKCE returns `?code=`. Older templates return `token_hash` + `type`.
  * Implicit tokens arrive in the URL hash and are handled in the browser.
  */
+function redirectPath(path: string): NextResponse {
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
-  const origin = requestUrl.origin;
   const code = requestUrl.searchParams.get("code");
   const tokenHash = requestUrl.searchParams.get("token_hash");
   const type = requestUrl.searchParams.get("type");
@@ -20,9 +23,7 @@ export async function GET(request: Request) {
   const next = safeNextPath(nextParam, recovery ? "/update-password" : "/queue");
 
   const fail = (reason: string) => {
-    const login = new URL("/login", origin);
-    login.searchParams.set("error", reason);
-    return NextResponse.redirect(login);
+    return redirectPath(`/login?error=${encodeURIComponent(reason)}`);
   };
 
   if (!isSupabaseConfigured()) {
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) return fail(error.message);
-    return NextResponse.redirect(new URL(next, origin));
+    return redirectPath(next);
   }
 
   if (tokenHash && type) {
@@ -43,11 +44,10 @@ export async function GET(request: Request) {
       token_hash: tokenHash,
     });
     if (error) return fail(error.message);
-    return NextResponse.redirect(new URL(next, origin));
+    return redirectPath(next);
   }
 
   // Hash tokens never reach the server. Hand them to the client finisher.
-  const finish = new URL("/auth/finish", origin);
-  if (nextParam) finish.searchParams.set("next", next);
-  return NextResponse.redirect(finish);
+  const finish = nextParam ? `/auth/finish?next=${encodeURIComponent(next)}` : "/auth/finish";
+  return redirectPath(finish);
 }
