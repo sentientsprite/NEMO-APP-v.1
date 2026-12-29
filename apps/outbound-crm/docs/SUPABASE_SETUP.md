@@ -28,7 +28,8 @@ Do this **once** per Supabase project. After that, paste keys into **Vercel → 
 Optional but recommended for fewer surprises:
 
 - **Authentication** → **URL configuration**  
-  Add your production URL under **Site URL** (e.g. `https://nemo-app-v-1.vercel.app`) and **Redirect URLs** if you use magic links later.
+  Site URL: `https://outbound-crm-five.vercel.app`  
+  Redirect URLs must include `https://outbound-crm-five.vercel.app/auth/callback` and `https://outbound-crm-five.vercel.app/**` so recovery and magic links return to this CRM. Keep any other redirect URLs that other live apps still use.
 
 ## 4. Create tables + RLS (required)
 

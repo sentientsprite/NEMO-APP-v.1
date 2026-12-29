@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
+import { authCallbackUrl, UPDATE_PASSWORD_PATH } from "@/lib/auth-redirect";
 import { createClient } from "@/lib/supabase/client";
 
 function looksLikeHtmlJsonParseError(message: string): boolean {
@@ -15,14 +16,44 @@ function looksLikeHtmlJsonParseError(message: string): boolean {
 
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(searchParams.get("error"));
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [resetPending, setResetPending] = useState(false);
+
+  async function onForgotPassword() {
+    setError(null);
+    setNotice(null);
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setError("Enter the rep email, then use Forgot password.");
+      return;
+    }
+    setResetPending(true);
+    try {
+      const supabase = createClient();
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(trimmed, {
+        redirectTo: authCallbackUrl(window.location.origin, UPDATE_PASSWORD_PATH),
+      });
+      if (resetErr) {
+        setError(resetErr.message);
+        return;
+      }
+      setNotice("If that email is the rep account, a reset link is on the way. Open it on this site.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResetPending(false);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setPending(true);
     try {
       const supabase = createClient();
@@ -91,12 +122,21 @@ export function LoginForm() {
         />
       </div>
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {notice ? <p className="text-sm text-slate-600">{notice}</p> : null}
       <button
         type="submit"
-        disabled={pending}
+        disabled={pending || resetPending}
         className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white disabled:opacity-60"
       >
         {pending ? "Signing in…" : "Sign in"}
+      </button>
+      <button
+        type="button"
+        onClick={() => void onForgotPassword()}
+        disabled={pending || resetPending}
+        className="w-full text-sm font-medium text-indigo-600 underline disabled:opacity-60"
+      >
+        {resetPending ? "Sending reset link…" : "Forgot password"}
       </button>
     </form>
   );
