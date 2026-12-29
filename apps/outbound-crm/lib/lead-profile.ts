@@ -22,6 +22,14 @@ export interface LeadOrganicProfile {
   fetched_at?: string;
 }
 
+/** Why Hunter picked an established business. */
+export interface LeadFit {
+  /** 0–100; higher means a stronger business with room to improve. */
+  score: number;
+  reasons: string[];
+  latest_review_at?: string | null;
+}
+
 /** Structured Maps / GBP snapshot stored on outbound_leads.profile */
 export interface LeadProfile {
   place_id?: string;
@@ -38,8 +46,12 @@ export interface LeadProfile {
   business_status?: string | null;
   fetched_at?: string;
   organic?: LeadOrganicProfile | null;
+  hunter_fit?: LeadFit | null;
+  /** Last search of the run that found this lead; the next run starts after it. */
+  hunter_resume_after?: string | null;
+  /** Older Hunter score (higher = weaker presence). */
   opportunity_score?: number | null;
-  /** Hunter estimate — LVS-style A–F from Maps/organic surface (keep C/D/F). */
+  /** Older Hunter estimate — LVS-style A–F from Maps/organic surface. */
   estimated_grade?: "A" | "B" | "C" | "D" | "F" | null;
   /** Latest audit report (CRM audit v1, or the public Instant Audit for inbound leads). */
   instant_audit?: unknown;

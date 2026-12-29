@@ -43,6 +43,11 @@ export function hunterPitchFromLead(
   const profile = resolveLeadProfile(lead);
   if (!profile) return null;
 
+  const fit = profile.hunter_fit;
+  if (fit && Array.isArray(fit.reasons) && fit.reasons.length) {
+    return `Fit ${fit.score}/100 · ${fit.reasons.join(" · ")}`;
+  }
+
   const parts: string[] = [];
   if (profile.estimated_grade) parts.push(`Est ${profile.estimated_grade}`);
 

@@ -9,7 +9,7 @@ const { buildPreCallGaps } = require("../lib/lead-profile.ts");
 const { hunterPitchFromLead } = require("../lib/lead-ux.ts");
 
 test("city parsing skips the trailing country", () => {
-  const address = "7034 W, 7034 Copperhill Dr, West Valley City, UT 84128, USA";
+  const address = "100 W, 100 Example Dr, West Valley City, UT 84128, USA";
   assert.deepEqual(locationFromAddress(address), { city: "West Valley City", state: "UT" });
   assert.equal(cityHintFromAddressOrQuery(address, null), "West Valley City");
   assert.equal(cityHintFromAddressOrQuery("1 Main St, Murray, UT 84107", null), "Murray");

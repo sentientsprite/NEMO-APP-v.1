@@ -44,7 +44,7 @@ export function RunHunterWorkflowButton() {
         <div className="min-w-0 flex-1 basis-48">
           <p className="text-sm font-semibold text-indigo-950">Find new leads</p>
           <p className="mt-0.5 text-sm text-indigo-900/80">
-            Hunter adds 3–5 local businesses with weak search results and skips ones you already have.
+            Hunter adds 3–5 active, established local businesses that have room to improve in search. It skips closed, inactive, chain, and lead-gen listings, plus ones you already have.
           </p>
         </div>
         <button

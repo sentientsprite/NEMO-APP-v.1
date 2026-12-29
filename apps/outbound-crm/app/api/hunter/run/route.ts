@@ -9,7 +9,7 @@ export const maxDuration = 60;
 
 /**
  * POST /api/hunter/run
- * Auth required. Runs weak-presence Leadfinder inline (same as former server action).
+ * Auth required. Runs the Leadfinder inline (same as former server action).
  */
 export async function POST(req: Request) {
   const supabase = await createClient();

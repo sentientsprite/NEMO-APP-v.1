@@ -1,11 +1,11 @@
 /**
- * Organic SERP footprint for Hunter weak-presence scoring.
+ * Organic SERP footprint for Hunter and audits.
  * Primary: Serper (SERPER_API_KEY). Fallback: SerpAPI (SERPAPI_API_KEY).
  * Google Custom Search JSON API is abandoned (closed to new customers).
  */
 import { leadLocation } from "@/lib/lead-location";
 
-export type SerpHit = { link: string; title: string; displayLink?: string };
+export type SerpHit = { link: string; title: string; snippet?: string; displayLink?: string };
 
 export type SerpSearchResult = {
   totalResults: number;
@@ -111,7 +111,7 @@ async function serperSearch(query: string, num = 5): Promise<SerpSearchResult> {
 
   const data = (await res.json()) as {
     message?: string;
-    organic?: Array<{ link?: string; title?: string; position?: number }>;
+    organic?: Array<{ link?: string; title?: string; snippet?: string; position?: number }>;
     searchInformation?: { totalResults?: string | number };
   };
 
@@ -124,6 +124,7 @@ async function serperSearch(query: string, num = 5): Promise<SerpSearchResult> {
     .map((i) => ({
       link: i.link!,
       title: i.title || "",
+      snippet: i.snippet || "",
       displayLink: hostnameFromUrl(i.link) || undefined,
     }));
 
@@ -153,7 +154,7 @@ async function serpApiSearch(query: string, num = 5): Promise<SerpSearchResult> 
   const res = await fetch(u, { signal: AbortSignal.timeout(20_000) });
   const data = (await res.json()) as {
     error?: string;
-    organic_results?: Array<{ link?: string; title?: string; position?: number }>;
+    organic_results?: Array<{ link?: string; title?: string; snippet?: string; position?: number }>;
     search_information?: { total_results?: number | string };
   };
 
@@ -166,6 +167,7 @@ async function serpApiSearch(query: string, num = 5): Promise<SerpSearchResult> 
     .map((i) => ({
       link: i.link!,
       title: i.title || "",
+      snippet: i.snippet || "",
       displayLink: hostnameFromUrl(i.link) || undefined,
     }));
 
@@ -232,8 +234,13 @@ export async function organicFootprint(input: {
   city: string;
   /** Maps / trade query used to test category organic presence. */
   categoryQuery?: string | null;
+  /** Search function, so a Hunter run can reuse repeated queries. */
+  search?: (query: string, num?: number) => Promise<SerpSearchResult>;
+  /** Receives the raw results of the name search. */
+  onBrandedResults?: (items: SerpHit[]) => void;
 }): Promise<OrganicFootprint> {
   const fetched_at = new Date().toISOString();
+  const search = input.search ?? serpSearch;
 
   if (!isOrganicSearchConfigured()) {
     return {
@@ -254,7 +261,7 @@ export async function organicFootprint(input: {
   try {
     if (hostname) {
       out.site_query = `site:${hostname}`;
-      const site = await serpSearch(out.site_query, 5);
+      const site = await search(out.site_query, 5);
       out.site_total_results = site.totalResults;
       out.provider = site.provider;
     } else {
@@ -263,8 +270,9 @@ export async function organicFootprint(input: {
     }
 
     out.branded_query = `"${safeName}" ${input.city}`.trim();
-    const branded = await serpSearch(out.branded_query, 8);
+    const branded = await search(out.branded_query, 8);
     out.provider = branded.provider;
+    input.onBrandedResults?.(branded.items);
     out.branded_top_links = branded.items.map((i) => i.link);
     out.branded_rank = rankBusinessInResults(branded.items, {
       hostname,
@@ -277,7 +285,7 @@ export async function organicFootprint(input: {
     const categoryQuery = (input.categoryQuery || "").trim();
     if (categoryQuery) {
       out.category_query = categoryQuery;
-      const category = await serpSearch(categoryQuery, 10);
+      const category = await search(categoryQuery, 10);
       out.provider = category.provider;
       out.category_rank = rankBusinessInResults(category.items, {
         hostname,

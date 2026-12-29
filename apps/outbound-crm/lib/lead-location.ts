@@ -4,7 +4,7 @@ const COUNTRY = /^(usa|us|u\.s\.a?\.?|united states( of america)?)$/i;
 const STATE_ZIP = /^([A-Z]{2}|Utah)(?:\s+\d{5}(?:-\d{4})?)?$/;
 
 /** Cities Hunter searches, longest first so "West Valley City" wins over shorter names. */
-const KNOWN_CITIES = [
+export const KNOWN_CITIES = [
   "West Valley City",
   "Salt Lake City",
   "South Salt Lake",
@@ -41,7 +41,7 @@ const KNOWN_CITIES = [
 
 export type LeadLocation = { city: string; state: string | null };
 
-/** Parse "7034 W, 7034 Copperhill Dr, West Valley City, UT 84128, USA". */
+/** Parse "100 W, 100 Example Dr, West Valley City, UT 84128, USA". */
 export function locationFromAddress(address: string | null | undefined): LeadLocation | null {
   const parts = (address ?? "")
     .split(",")
