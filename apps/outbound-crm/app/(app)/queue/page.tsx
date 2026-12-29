@@ -138,7 +138,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
             const audit = auditHintFromLead(lead);
             const hunterPitch = hunterPitchFromLead(lead);
             const mailto = lead.email
-              ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Quick question for ${lead.company || lead.name}`)}`
+              ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
               : null;
 
             return (

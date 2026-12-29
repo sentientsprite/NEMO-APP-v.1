@@ -143,7 +143,7 @@ export function LeadWorkflow({
   const view = readAuditView(profile?.crm_audit);
   const visitorGaps = view ? null : publicAuditGaps(profile?.instant_audit);
   const mailto = lead.email
-    ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Quick question for ${lead.company || lead.name}`)}`
+    ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
     : null;
   const latestReport = activities.find((a) => a.type === "pre_call_report");
   const gaps = gapsFromCallTrackActivity(latestReport);

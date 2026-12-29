@@ -6,7 +6,7 @@ import { AuthLinkCatcher } from "@/components/AuthLinkCatcher";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Nemo Outbound CRM",
+  title: "Prana Outbound CRM",
   description: "Phone-closer queue for Hunter leads",
 };
 
