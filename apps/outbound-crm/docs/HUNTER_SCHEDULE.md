@@ -1,6 +1,6 @@
 # Hunter → Outbound CRM
 
-Leads land via `POST /api/webhooks/hunter`.
+Leads from outside senders land via `POST /api/webhooks/hunter`. The inline **Run Hunter now** button saves them in-process through the same [`lib/ingest-lead.ts`](../lib/ingest-lead.ts) logic.
 
 **ICP (current):** weak Maps + weak organic presence — businesses that are **not** Map Pack / branded-SERP winners. LSA detection is out of scope for now.
 
@@ -49,7 +49,7 @@ Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](
 2. Maps prefilter (skip obvious winners before Serper spend)
 3. **Required SERP** (Serper): `site:` + branded name+city + **category** (Maps query)
 4. Keep only when SERP proves a miss (category / branded / broken site index) **and** grade C/D/F
-5. Map 1:1 packages (GBP, photos, SMS review funnel, website, SEO/SEM/GEO/AEO, …) → POST keepers
+5. Map 1:1 packages (GBP, photos, SMS review funnel, website, SEO/SEM/GEO/AEO, …) → save keepers in-process
 
 Hard-skip when branded **and** category both hit (they are already producing organic results).
 
@@ -58,8 +58,7 @@ Hard-skip when branded **and** category both hit (they are already producing org
 | Variable | Required | Notes |
 |----------|----------|--------|
 | `GOOGLE_PLACES_API_KEY` or `GOOGLE_MAPS_API_KEY` | Yes for live hunt | Places API |
-| `HUNTER_WEBHOOK_SECRET` | Yes | Same as webhook auth |
-| `OUTBOUND_CRM_PUBLIC_URL` | Recommended | Public CRM origin for self-POST |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Saves leads in-process; `HUNTER_WEBHOOK_SECRET` and `OUTBOUND_CRM_PUBLIC_URL` are not used here |
 | `SERPER_API_KEY` | For organic | [serper.dev](https://serper.dev) — preferred |
 | `SERPAPI_API_KEY` | Optional | Fallback if Serper unset |
 
