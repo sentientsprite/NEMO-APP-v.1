@@ -30,7 +30,8 @@ Quick recap:
 
 1. **Dashboard → Settings → API** — copy URL, **anon public**, **service_role**.
 2. **Authentication → Users** — **Add user** for your roommate (email + password).
-3. **SQL Editor** — run the migration file above (creates `outbound_leads`, `outbound_activities`, RLS).
+3. **Authentication → URL configuration** — Site URL `https://outbound-crm-five.vercel.app`, and allow `/auth/callback` on that host. The login page has **Forgot password**; the email link finishes at `/auth/callback` and `/update-password` saves the new password.
+4. **SQL Editor** — run the migration file above (creates `outbound_leads`, `outbound_activities`, RLS).
 
 ### RLS model (justify)
 
