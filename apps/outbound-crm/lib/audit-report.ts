@@ -328,6 +328,13 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
   if (stale) warnings.push(`The Google listing details are from ${day(maps.fetchedAt)}. Confirm them before relying on them.`);
 
   const noOwnWebsite = presence === "none" || presence === "profile_only";
+  // "none" also covers leads where nobody confirmed that a website is missing.
+  const confirmedNoSite =
+    presence === "profile_only" ||
+    (presence === "none" && [...arr(report.gaps), ...arr(site.findings)].some((f) => isObj(f) && f.id === "website_presence" && f.tone === "gap"));
+  if (presence === "unreadable") {
+    warnings.push(`Couldn't read ${hostOf(report.input?.website) ?? "their website"}, so website and SEO checks were skipped. Open it in a browser before the call.`);
+  }
   const o = input.organic;
   const candidate =
     noOwnWebsite && o && !o.skipped
@@ -391,7 +398,12 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
       });
     }
   }
-  for (const c of searchChecks(input.organic, hasOwnSite)) add(c.tone, c.item);
+  for (const c of searchChecks(input.organic, hasOwnSite)) {
+    // Without a confirmed answer on the website, a missing result proves little.
+    if (!hasOwnSite && !confirmedNoSite && c.tone === "gap") {
+      add("unknown", { ...c.item, detail: "Find out whether they have a website before judging this." });
+    } else add(c.tone, c.item);
+  }
 
   // Stable sort keeps the service's order within each priority.
   issues.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
@@ -407,7 +419,7 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
         : presence === "profile_only"
           ? `No website of their own, only ${platform ? `a ${platform} page` : "a profile page"}`
           : presence === "none"
-            ? "No website"
+            ? (confirmedNoSite ? "No website" : "No website on file")
             : "Website status unknown";
 
   const facts: AuditFact[] = [];

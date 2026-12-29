@@ -182,3 +182,16 @@ test("doubtful no-website findings don't open the call", () => {
   report.maps.nameMatch = false;
   assert.equal(buildAuditView({ report, businessName: "Example Electric" }).openerId, null);
 });
+
+test("an unconfirmed or unreadable website is labeled honestly", () => {
+  const { report } = auditResponse({ businessName: "X", website: null, maps: null });
+  report.gaps = [];
+  report.website.findings = [finding("website_presence", "website", "unknown", "low", "Website not confirmed")];
+  const organic = { skipped: false, category_query: "q", category_result_count: 10, category_rank: null };
+  const view = buildAuditView({ report, businessName: "X", organic });
+  assert.equal(view.websiteLabel, "No website on file");
+  assert.ok(view.unverified.some((i) => i.id === "search_category"));
+  report.website.presence = "unreadable";
+  report.input.website = "https://x.com/";
+  assert.match(buildAuditView({ report, businessName: "X" }).warnings[0], /Couldn't read x\.com/);
+});
