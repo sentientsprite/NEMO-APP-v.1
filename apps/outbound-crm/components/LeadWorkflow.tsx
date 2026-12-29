@@ -4,8 +4,10 @@ import {
   logLadderEventForm,
   updateLeadStatusForm,
 } from "@/app/actions/leads";
+import { AuditResults, AuditTalkingPoints } from "@/components/AuditResults";
 import { LeadGbpPanel } from "@/components/LeadGbpPanel";
 import { RunAuditButton } from "@/components/RunAuditButton";
+import { hostOf, publicAuditGaps, readAuditView, safeUrl } from "@/lib/audit-report";
 import { resolveLeadProfile, type PreCallGap } from "@/lib/lead-profile";
 import { leadChannel, resolveAuditStatus, type AuditStatus } from "@/lib/lead-ux";
 import { telHref } from "@/lib/phone";
@@ -86,20 +88,15 @@ function GapList({ gaps }: { gaps: PreCallGap[] }) {
 }
 
 function AuditBadge({ audit }: { audit: AuditStatus }) {
-  if (!audit.done) {
-    return (
-      <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
-        Audit not run — no live LVS
-      </span>
-    );
-  }
-  const score =
-    audit.grade != null
-      ? `${audit.grade}${audit.score != null ? ` / ${audit.score}` : ""}`
-      : "done";
   return (
-    <span className="inline-flex items-center rounded-full border border-teal-300 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-900">
-      LVS {score}
+    <span
+      className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${
+        audit.done && !audit.legacy
+          ? "border-teal-300 bg-teal-50 text-teal-900"
+          : "border-amber-300 bg-amber-50 text-amber-900"
+      }`}
+    >
+      {audit.label}
     </span>
   );
 }
@@ -140,8 +137,10 @@ export function LeadWorkflow({
   activities: OutboundActivity[];
 }) {
   const channel = leadChannel(lead);
-  const audit = resolveAuditStatus(lead, activities);
+  const audit = resolveAuditStatus(lead);
   const profile = resolveLeadProfile(lead);
+  const view = readAuditView(profile?.crm_audit);
+  const visitorGaps = view ? null : publicAuditGaps(profile?.instant_audit);
   const mailto = lead.email
     ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
     : null;
@@ -186,8 +185,8 @@ export function LeadWorkflow({
             <p className="font-mono text-sm text-slate-600">{lead.phone}</p>
           ) : null}
         </div>
-        {profile ? (
-          <p className="mt-3 text-sm text-slate-700">
+        {profile && (profile.place_id || profile.review_count != null || profile.website) ? (
+          <p className="mt-3 break-words text-sm text-slate-700">
             {profile.rating != null || profile.review_count != null
               ? `${profile.rating ?? "—"}★ · ${profile.review_count ?? "—"} reviews`
               : "Maps snapshot on file"}
@@ -202,45 +201,69 @@ export function LeadWorkflow({
         n={step++}
         title="Run Audit"
         hint={
-          audit.done
-            ? "Already run — opens PDF and refreshes the call track from the latest scorecard."
-            : "First: run the Local Visibility Score. This writes your call track automatically."
+          view
+            ? "Rerun any time for fresh listing, website, and search checks."
+            : "Checks their website, Google listing, SEO, and lead capture, then builds your talking points."
         }
         accent="indigo"
       >
-        {audit.done && audit.reportUrl ? (
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            <a
-              href={audit.reportUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-semibold text-indigo-900"
-            >
-              Open PDF
-              {audit.grade ? ` (${audit.grade}${audit.score != null ? `/${audit.score}` : ""})` : ""}
-            </a>
-            <span className="text-xs text-teal-800">LVS on file</span>
-          </div>
-        ) : (
-          <p className="mb-3 text-sm font-medium text-amber-900">
-            No LVS yet — run it before you dial so the call track has a real opener.
+        {audit.legacy ? (
+          <p className="mb-3 text-sm text-amber-900">
+            This lead only has an old LVS result. Run a new audit for current findings.
+            {safeUrl(audit.reportUrl) ? (
+              <>
+                {" "}
+                <a href={safeUrl(audit.reportUrl)!} target="_blank" rel="noreferrer" className="underline">
+                  Old PDF
+                </a>
+              </>
+            ) : null}
           </p>
-        )}
-        <RunAuditButton lead={lead} align="start" rerunLabel={audit.done ? "Re-run Audit" : "Run Audit"} />
+        ) : null}
+        {visitorGaps ? (
+          <details className="mb-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-semibold text-slate-800">
+              Issues from their own Instant Audit ({visitorGaps.length})
+            </summary>
+            <ul className="mt-2 space-y-2 break-words">
+              {visitorGaps.map((g, i) => (
+                <li key={i}>
+                  <p className="font-medium text-slate-900">{g.title}</p>
+                  <p className="text-slate-700">{g.detail}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <RunAuditButton
+          leadId={lead.id}
+          rerunLabel={audit.done ? "Re-run Audit" : "Run Audit"}
+          manualWebsite={view?.manualWebsite ?? null}
+          offerWebsite={!hostOf(profile?.website) || Boolean(view && !view.website)}
+        />
+        {view ? (
+          <>
+            <h3 className="mb-2 mt-4 text-sm font-bold text-slate-900">Talking points for the call</h3>
+            <AuditTalkingPoints view={view} />
+            <div className="mt-5 border-t border-indigo-200">
+              <h3 className="mt-4 text-sm font-bold uppercase tracking-wide text-slate-600">Full audit</h3>
+              <AuditResults view={view} />
+            </div>
+          </>
+        ) : null}
       </StepShell>
 
+      {view ? null : (
       <StepShell
         n={step++}
         title="Call track"
-        hint="Built from the audit. Point #1 is the top fix — lead the call with it."
+        hint="Talking points built from the audit."
         accent="amber"
       >
         {gaps.length > 0 ? (
           <GapList gaps={gaps} />
         ) : (
-          <p className="text-sm text-slate-600">
-            Run Audit above first. Talking points appear here from the scorecard (top fix first).
-          </p>
+          <p className="text-sm text-slate-600">Run the audit above to get talking points.</p>
         )}
         {latestReport?.note ? (
           <details className="mt-3 rounded-lg border border-amber-200 bg-white p-3">
@@ -253,6 +276,7 @@ export function LeadWorkflow({
           </details>
         ) : null}
       </StepShell>
+      )}
 
       {channel === "call" ? (
         <StepShell n={step++} title="Call" hint="Dial with talking point #1 ready." accent="emerald">

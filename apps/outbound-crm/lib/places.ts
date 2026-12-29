@@ -8,7 +8,7 @@ export function placesApiKey(): string {
   );
 }
 
-type PlaceDetailsResult = {
+export type PlaceDetailsResult = {
   name?: string;
   formatted_phone_number?: string;
   formatted_address?: string;
@@ -19,11 +19,11 @@ type PlaceDetailsResult = {
   website?: string;
   url?: string;
   types?: string[];
-  opening_hours?: { open_now?: boolean };
+  opening_hours?: { open_now?: boolean; weekday_text?: string[] };
   photos?: unknown[];
 };
 
-export async function fetchPlaceDetails(placeId: string): Promise<PlaceDetailsResult | null> {
+export async function fetchPlaceDetails(placeId: string, timeoutMs = 10_000): Promise<PlaceDetailsResult | null> {
   const key = placesApiKey();
   if (!key) throw new Error("Missing GOOGLE_PLACES_API_KEY / GOOGLE_MAPS_API_KEY");
 
@@ -34,7 +34,7 @@ export async function fetchPlaceDetails(placeId: string): Promise<PlaceDetailsRe
     "name,formatted_phone_number,formatted_address,business_status,place_id,rating,user_ratings_total,website,url,types,opening_hours,photos",
   );
   u.searchParams.set("key", key);
-  const res = await fetch(u, { signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(u, { signal: AbortSignal.timeout(timeoutMs) });
   const data = (await res.json()) as {
     status: string;
     error_message?: string;

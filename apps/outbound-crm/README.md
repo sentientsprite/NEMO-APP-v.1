@@ -46,9 +46,7 @@ Quick recap:
 | `NEXT_PUBLIC_SUPABASE_URL` | Client + server | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Client + server | Supabase anon key (RLS) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only | Webhook and inline Hunter inserts; never commit |
-| `HUNTER_WEBHOOK_SECRET` | Server only | `Authorization: Bearer …` on webhook |
-| `LVS_APP_URL` | Server only | Live LVS host (default `https://nemo-app-v-1.vercel.app`) |
-| `LVS_AUDIT_EMAIL` | Server only | Callback email for CRM-initiated LVS (do not use the prospect) |
+| `HUNTER_WEBHOOK_SECRET` | Server only | `Authorization: Bearer …` on webhook; also derives the Run Audit token |
 
 Optional — **Run Hunter now** on `/queue` (authenticated rep only; secrets never exposed to the browser):
 
@@ -76,8 +74,6 @@ Add **Settings → Environment Variables** on that project:
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Same |
 | `SUPABASE_SERVICE_ROLE_KEY` | Same — server-only, never expose to client |
 | `HUNTER_WEBHOOK_SECRET` | Same |
-| `LVS_APP_URL` | Same — optional; live LVS host for the CRM audit score |
-| `LVS_AUDIT_EMAIL` | Same — required for Hunter leads without a real email |
 | `HUNTER_DISPATCH_WEBHOOK_URL` | Same — optional; **Run Hunter now** button |
 | `HUNTER_DISPATCH_WEBHOOK_SECRET` | Same — optional Bearer for that URL |
 | `HUNTER_GITHUB_DISPATCH_TOKEN` | Same — optional; direct GitHub `workflow_dispatch` |
@@ -176,7 +172,7 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | Activity log | `call_attempt`, `note`, `status_change` — append-only |
 | Queue | Default: latest **new** leads (limit 10); filters: status, source, search, limit |
 | Lead detail | Prominent **`tel:`**; **`mailto:`** if email; one-click voicemail log; status buttons; notes |
-| Audit score | **Live LVS** (`POST /api/lvs`) stored on `profile.lvs`. Queue badge and playbook use this — not Hunter `estimated_grade`. |
+| Run Audit | Refreshes Places and search data, calls `POST https://local-lead-lab.com/api/internal/audit` with an HMAC token derived from `HUNTER_WEBHOOK_SECRET`, and stores the report at `profile.instant_audit` and talking points at `profile.crm_audit`. |
 
 ## Non-goals (v1)
 
@@ -197,4 +193,4 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | `npm run build` | Production build |
 | `npm run start` | Production server |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | Hunter intake tests with mocked network |
+| `npm test` | Hunter and audit tests with mocked network |

@@ -3,24 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import {
-  resolveLeadProfile,
-  type LeadProfile,
-} from "@/lib/lead-profile";
-import { fetchPlaceDetails, placeDetailsToProfile } from "@/lib/places";
-import {
-  buildAuditPayload,
-  fetchLiveLvs,
-  mergeLvsIntoProfile,
-  notesWithLvsLine,
-  snapshotFromLvs,
-} from "@/lib/run-audit";
-import {
-  buildCallTrackFromAudit,
-  formatAuditCallTrackMarkdown,
-} from "@/lib/call-track-from-audit";
 import { createClient } from "@/lib/supabase/server";
-import type { LadderEventType, LeadStatus, OutboundLead } from "@/lib/types";
+import type { LadderEventType, LeadStatus } from "@/lib/types";
 import { isLadderEventType, isLeadStatus } from "@/lib/types";
 
 async function requireUser() {
@@ -120,116 +104,6 @@ async function addLeadNote(leadId: string, note: string) {
   });
   revalidatePath(`/leads/${leadId}`);
   revalidatePath("/queue");
-}
-
-/**
- * Refresh Maps/GBP fields when possible, then always check live LVS.
- * The Local Visibility Score is the CRM audit score (Hunter grade is an estimate).
- */
-export async function generatePreCallReport(leadId: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { supabase, user } = await requireUser();
-
-  const { data: lead, error: fetchErr } = await supabase
-    .from("outbound_leads")
-    .select("id, name, email, phone, notes, profile, external_id")
-    .eq("id", leadId)
-    .single();
-
-  if (fetchErr || !lead) return { ok: false, error: "Lead not found" };
-
-  let profile: LeadProfile | null = resolveLeadProfile(lead);
-  let refreshed = false;
-
-  const placeId =
-    profile?.place_id ||
-    (lead.external_id?.startsWith("google_place:")
-      ? lead.external_id.slice("google_place:".length)
-      : null);
-
-  if (placeId) {
-    try {
-      const det = await fetchPlaceDetails(placeId);
-      if (det) {
-        const fresh = placeDetailsToProfile(det, { maps_query: profile?.maps_query ?? null });
-        profile = { ...(profile ?? {}), ...fresh };
-        refreshed = true;
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Places refresh failed";
-      if (!profile) return { ok: false, error: msg };
-    }
-  }
-
-  const payload = buildAuditPayload(
-    {
-      name: lead.name,
-      email: lead.email,
-      notes: lead.notes,
-      profile: (profile ?? lead.profile) as OutboundLead["profile"],
-    },
-    null,
-  );
-  if (!payload.ok) {
-    return {
-      ok: false,
-      error: `${payload.error} Live LVS is the CRM audit score.`,
-    };
-  }
-
-  const fetched = await fetchLiveLvs(payload.body);
-  if (!fetched.ok) return { ok: false, error: fetched.error };
-
-  const snap = snapshotFromLvs(fetched.json, payload.body.zip);
-  if (!snap) return { ok: false, error: "LVS returned no report URL" };
-
-  const nextProfile = mergeLvsIntoProfile(profile, snap) as LeadProfile;
-  const nextNotes = notesWithLvsLine(lead.notes, snap);
-  const { error: upErr } = await supabase
-    .from("outbound_leads")
-    .update({ profile: nextProfile, notes: nextNotes })
-    .eq("id", leadId);
-  if (upErr) return { ok: false, error: upErr.message };
-
-  const gaps = buildCallTrackFromAudit(fetched.json);
-  const markdown = formatAuditCallTrackMarkdown({
-    businessName: lead.name,
-    grade: snap.grade,
-    score: snap.score,
-    reportUrl: snap.reportUrl,
-    headline: fetched.json.headline,
-    gaps,
-  });
-
-  const { error: actErr } = await supabase.from("outbound_activities").insert({
-    lead_id: leadId,
-    type: "pre_call_report",
-    note: markdown,
-    meta: {
-      from_audit: true,
-      lvs_audit: true,
-      grade: snap.grade,
-      score: snap.score,
-      reportUrl: snap.reportUrl,
-      gap_ids: gaps.map((g) => g.id),
-      gaps,
-      refreshed_from_places: refreshed,
-      place_id: nextProfile.place_id ?? null,
-      top_fix_title: snap.topFixTitle ?? null,
-    },
-    created_by: user.id,
-  });
-
-  if (actErr) return { ok: false, error: actErr.message };
-
-  revalidatePath(`/leads/${leadId}`);
-  revalidatePath("/queue");
-  return { ok: true };
-}
-
-export async function generatePreCallReportForm(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
-  const result = await generatePreCallReport(leadId);
-  if (!result.ok) throw new Error(result.error);
 }
 
 const LADDER_NOTES: Record<LadderEventType, string> = {

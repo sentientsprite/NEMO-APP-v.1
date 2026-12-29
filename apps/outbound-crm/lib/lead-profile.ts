@@ -1,3 +1,4 @@
+import type { AuditView } from "@/lib/audit-report";
 import { hasOnlyGenericTypes } from "@/lib/lead-location";
 
 /** Organic / CSE snapshot nested on outbound_leads.profile */
@@ -14,6 +15,10 @@ export interface LeadOrganicProfile {
   category_query?: string;
   category_hit?: boolean | null;
   category_rank?: number | null;
+  branded_own_rank?: number | null;
+  category_own_rank?: number | null;
+  branded_result_count?: number;
+  category_result_count?: number;
   fetched_at?: string;
 }
 
@@ -36,7 +41,13 @@ export interface LeadProfile {
   opportunity_score?: number | null;
   /** Hunter estimate — LVS-style A–F from Maps/organic surface (keep C/D/F). */
   estimated_grade?: "A" | "B" | "C" | "D" | "F" | null;
-  /** Live Local Visibility Score from POST /api/lvs — this is the CRM audit score. */
+  /** Latest audit report (CRM audit v1, or the public Instant Audit for inbound leads). */
+  instant_audit?: unknown;
+  /** The visitor's original public Instant Audit, kept when a CRM audit replaces it. */
+  instant_audit_inbound?: unknown;
+  /** Prioritized talking points built from `instant_audit` and search checks. */
+  crm_audit?: AuditView | null;
+  /** Legacy Local Visibility Score from the retired LVS service. */
   lvs?: {
     grade: string;
     score: number | null;
@@ -191,7 +202,7 @@ export function buildPreCallGaps(profile: LeadProfile, lead: { email?: string | 
       id: "no_email",
       severity: "info",
       title: "No email on the CRM row",
-      talk_track: "Confirm decision-maker email on the call for the PDF / LVS follow-up.",
+      talk_track: "Confirm decision-maker email on the call for follow-up.",
     });
   }
 
@@ -238,61 +249,4 @@ export function buildPreCallGaps(profile: LeadProfile, lead: { email?: string | 
   }
 
   return gaps;
-}
-
-export function formatPreCallReportMarkdown(input: {
-  businessName: string;
-  profile: LeadProfile;
-  gaps: PreCallGap[];
-}): string {
-  const { businessName, profile, gaps } = input;
-  const lvs = profile.lvs;
-  const lines: string[] = [
-    `# Pre-call report — ${businessName}`,
-    "",
-    "## Local Visibility Score (CRM audit)",
-    lvs?.grade
-      ? `- LVS: ${lvs.grade}${typeof lvs.score === "number" ? ` / ${lvs.score}` : ""}`
-      : "- LVS: not run — Hunter estimated_grade is not the audit score",
-    lvs?.reportUrl ? `- PDF: ${lvs.reportUrl}` : "- PDF: —",
-    ...(lvs?.topFixTitle ? [`- Top fix: ${lvs.topFixTitle}`] : []),
-    ...(lvs?.checked_at ? [`- Checked: ${lvs.checked_at}`] : []),
-    "",
-    "## Google / Maps snapshot",
-    `- Place ID: ${profile.place_id ?? "—"}`,
-    `- Rating: ${profile.rating ?? "—"} · Reviews: ${profile.review_count ?? "—"}`,
-    `- Website: ${profile.website ?? "—"}`,
-    `- Maps: ${profile.maps_url ?? "—"}`,
-    `- Address: ${profile.address ?? "—"}`,
-    `- Hours on file: ${profile.has_hours == null ? "—" : profile.has_hours ? "yes" : "no"}`,
-    `- Photos on file: ${profile.photo_count ?? "—"}`,
-    `- Types: ${(profile.types ?? []).slice(0, 8).join(", ") || "—"}`,
-    `- Maps query: ${profile.maps_query ?? "—"}`,
-    `- Hunter estimate (not LVS): ${profile.estimated_grade ?? "—"}`,
-    "",
-    "## Organic (Custom Search)",
-    `- site: results: ${profile.organic?.skipped ? `skipped (${profile.organic.reason || "—"})` : (profile.organic?.site_total_results ?? "—")}`,
-    `- Branded: ${
-      profile.organic?.skipped
-        ? "skipped"
-        : profile.organic?.branded_hit == null
-          ? "—"
-          : profile.organic.branded_hit
-            ? `hit #${profile.organic.branded_rank ?? "?"}`
-            : "miss"
-    }`,
-    `- Opportunity score: ${profile.opportunity_score ?? "—"}`,
-    "",
-    "## Talk-track checklist (gaps)",
-  ];
-
-  for (const g of gaps) {
-    lines.push(`### [${g.severity}] ${g.title}`);
-    lines.push(g.talk_track);
-    lines.push("");
-  }
-
-  lines.push("---");
-  lines.push("Offer: walk the live Local Visibility Score PDF — that grade is the CRM audit score.");
-  return lines.join("\n");
 }

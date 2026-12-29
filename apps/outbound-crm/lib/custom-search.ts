@@ -28,6 +28,12 @@ export type OrganicFootprint = {
   category_query?: string;
   category_hit?: boolean | null;
   category_rank?: number | null;
+  /** Rank of the business's own domain, ignoring directory and social pages. */
+  branded_own_rank?: number | null;
+  category_own_rank?: number | null;
+  /** Number of organic results actually returned. */
+  branded_result_count?: number;
+  category_result_count?: number;
   fetched_at?: string;
 };
 
@@ -211,6 +217,15 @@ function rankBusinessInResults(
   return null;
 }
 
+function ownDomainRank(items: SerpHit[], hostname: string | null): number | null {
+  if (!hostname) return null;
+  const i = items.findIndex((item) => {
+    const host = hostnameFromUrl(item.link);
+    return Boolean(host && (host === hostname || host.endsWith(`.${hostname}`)));
+  });
+  return i < 0 ? null : i + 1;
+}
+
 export async function organicFootprint(input: {
   website?: string | null;
   businessName: string;
@@ -256,6 +271,8 @@ export async function organicFootprint(input: {
       businessName: safeName,
     });
     out.branded_hit = out.branded_rank != null;
+    out.branded_own_rank = ownDomainRank(branded.items, hostname);
+    out.branded_result_count = branded.items.length;
 
     const categoryQuery = (input.categoryQuery || "").trim();
     if (categoryQuery) {
@@ -267,6 +284,8 @@ export async function organicFootprint(input: {
         businessName: safeName,
       });
       out.category_hit = out.category_rank != null;
+      out.category_own_rank = ownDomainRank(category.items, hostname);
+      out.category_result_count = category.items.length;
     }
   } catch (e) {
     return {

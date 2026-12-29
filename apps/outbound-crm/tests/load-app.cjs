@@ -16,7 +16,7 @@ Module._resolveFilename = function (request, ...rest) {
 require.cache["@/lib/supabase/server"] = {
   id: "@/lib/supabase/server",
   loaded: true,
-  exports: { createClient: async () => Object.assign(session.client ?? {}, { auth: { getUser: async () => ({ data: { user: session.user }, error: session.error }) } }) },
+  exports: { createClient: async () => ({ from: (t) => session.client.from(t), auth: { getUser: async () => ({ data: { user: session.user }, error: session.error }) } }) },
 };
 require.extensions[".ts"] = (mod, filename) => {
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
