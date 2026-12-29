@@ -1,4 +1,4 @@
-# Prana — Outbound CRM (MVP)
+# LocalLeadLab — Outbound CRM (MVP)
 
 Internal phone-closer CRM for **one sales rep** — **not** the customer-facing product site. Customer offerings ship on the **`nemo-app-v-1`** Vercel project; this app deploys on **`outbound-crm`** only. Leads land via **Hunter** HTTP webhook; the rep works a **queue + lead detail** UI with **`tel:`** click-to-call only (no telephony APIs). **Email is paused for v1** — optional **`mailto:`** links in the UI only; no SMTP/Resend/send.
 
@@ -7,7 +7,7 @@ Internal phone-closer CRM for **one sales rep** — **not** the customer-facing 
 
 ## Repo location
 
-This app lives under the Prana trunk:
+This app lives under the LocalLeadLab trunk:
 
 `NEMO-APP-v.1/apps/outbound-crm/`
 

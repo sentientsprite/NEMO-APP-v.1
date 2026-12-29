@@ -82,7 +82,7 @@ export function AuthFinish() {
 
   return (
     <div className="mx-auto mt-12 max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h1 className="text-xl font-semibold text-slate-900">Prana Outbound CRM</h1>
+      <h1 className="text-xl font-semibold text-slate-900">LocalLeadLab Outbound CRM</h1>
       <p className="mt-3 text-sm text-slate-600">{message}</p>
       {message.startsWith("This email link") ? (
         <a href="/login" className="mt-4 inline-block py-2 text-sm font-medium text-indigo-600 underline">Back to sign in</a>
