@@ -7,6 +7,7 @@ import { hostOf, publicAuditGaps, readAuditView, safeUrl } from "@/lib/audit-rep
 import { activityLabel, formatTime, statusLabel, type NextLead } from "@/lib/lead-queue";
 import { resolveLeadProfile, type PreCallGap } from "@/lib/lead-profile";
 import { leadChannel, resolveAuditStatus, type AuditStatus } from "@/lib/lead-ux";
+import { outreachMailto } from "@/lib/outreach-mailto";
 import type { OutboundActivity, OutboundLead } from "@/lib/types";
 
 function StepShell({
@@ -142,9 +143,7 @@ export function LeadWorkflow({
   const profile = resolveLeadProfile(lead);
   const view = readAuditView(profile?.crm_audit);
   const visitorGaps = view ? null : publicAuditGaps(profile?.instant_audit);
-  const mailto = lead.email
-    ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(`Prana — ${lead.name}`)}`
-    : null;
+  const mailto = outreachMailto(lead);
   const latestReport = activities.find((a) => a.type === "pre_call_report");
   const gaps = gapsFromCallTrackActivity(latestReport);
 
