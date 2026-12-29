@@ -90,7 +90,7 @@ export function LoginForm() {
       onSubmit={onSubmit}
       className="mx-auto mt-12 max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
     >
-      <h1 className="text-xl font-semibold text-slate-900">Prana Outbound CRM</h1>
+      <h1 className="text-xl font-semibold text-slate-900">LocalLeadLab Outbound CRM</h1>
       <p className="text-sm text-slate-600">Sign in with the rep account (no public sign-up).</p>
       <div>
         <label htmlFor="email" className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
