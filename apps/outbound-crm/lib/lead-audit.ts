@@ -149,9 +149,14 @@ export async function auditLead(lead: AuditableLead, manualWebsite: string | nul
   const ownSite = presence === "audited" || presence === "unreadable";
   if (organic && !organic.skipped) {
     const auditedHost = hostOf(report.input?.website);
+    const finalHost = hostOf(report.website?.finalUrl);
+    const searched = organic.hostname ?? "";
     if (ownSite && auditedHost !== organic.hostname) {
       usable = null;
       warnings.push("The Google listing has a different website than the one searched, so search rankings were left out.");
+    } else if (ownSite && searched && finalHost && finalHost !== searched && !finalHost.endsWith(`.${searched}`)) {
+      usable = null;
+      warnings.push(`${searched} forwards to ${finalHost}, so search rankings were left out.`);
     } else if (!ownSite && organic.hostname) {
       usable = { ...organic, hostname: null, site_total_results: null };
     }

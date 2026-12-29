@@ -239,7 +239,7 @@ export function LeadWorkflow({
           leadId={lead.id}
           rerunLabel={audit.done ? "Re-run Audit" : "Run Audit"}
           manualWebsite={view?.manualWebsite ?? null}
-          offerWebsite={!hostOf(profile?.website) || Boolean(view && !view.website)}
+          offerWebsite={!hostOf(profile?.website) || Boolean(view && (!view.website || view.noOwnWebsite))}
         />
         {view ? (
           <>

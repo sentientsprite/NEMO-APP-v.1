@@ -171,3 +171,14 @@ test("weak and unknown signals never open the call", () => {
   report.maps.businessStatus = "CLOSED_PERMANENTLY";
   assert.equal(buildAuditView({ report, businessName: "X" }).openerId, null);
 });
+
+test("doubtful no-website findings don't open the call", () => {
+  const { report } = auditResponse({ businessName: "Example Electric", website: null, maps: {} });
+  const organic = { skipped: false, branded_query: '"Example Electric"', branded_result_count: 8, branded_rank: 1, branded_top_links: ["https://www.yelp.com/biz/example-electric", "https://exampleelectric.com/"] };
+  const view = buildAuditView({ report, businessName: "Example Electric", organic });
+  assert.equal(view.openerId, "listing_hours");
+  assert.match(view.warnings[0], /exampleelectric\.com/);
+  assert.equal(view.noOwnWebsite, true);
+  report.maps.nameMatch = false;
+  assert.equal(buildAuditView({ report, businessName: "Example Electric" }).openerId, null);
+});

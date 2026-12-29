@@ -91,6 +91,8 @@ export type AuditView = {
   facts: AuditFact[];
   searchResults: string[];
   services: string[];
+  /** True when the audit found no website of their own. */
+  noOwnWebsite?: boolean;
   reviews: { author: string | null; rating: number | null; text: string }[];
 };
 
@@ -190,6 +192,22 @@ function googleSearchUrl(q: string): string {
 
 const THIRD_PARTY =
   /(^|\.)(yelp|facebook|instagram|mapquest|yahoo|nextdoor|bbb|angi|angieslist|homeadvisor|thumbtack|yellowpages|linkedin|manta|chamberofcommerce|buildzoom|houzz|porch|google|tiktok|youtube|x|twitter|wanderboat|birdeye|superpages|dexknows|bizapedia|opencorporates|qualitybusinessawards|expertise|threebestrated|bestprosintown|cylex|hotfrog|merchantcircle|alignable|zoominfo|dnb|buzzfile|fixr|networx|bark|groupon|local|foursquare|apple|bing|wikipedia|reddit|pinterest|indeed|glassdoor|ksl|buildzoom|trustpilot|nicelocal|showmelocal|brownbook|storeboard|find-us-here|allbiz|citysquares|ezlocal|n49|iglobal|yellowbook|chamber|cybo|yably|wheree)\.(com|org|ai)$/;
+
+/** A domain in the search results that looks like it belongs to this business. */
+function likelyOwnDomain(links: string[], businessName: string): string | null {
+  const token = businessName
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .split(/[^a-z0-9]+/)
+    .find((t) => t.length >= 4 && t !== "the");
+  if (!token) return null;
+  for (const link of links) {
+    const host = hostOf(link);
+    if (!host || THIRD_PARTY.test(host)) continue;
+    if (host.split(".").slice(0, -1).join("").replace(/-/g, "").includes(token)) return host;
+  }
+  return null;
+}
 
 type SearchCheck = { tone: AuditTone; item: AuditItem };
 
@@ -309,6 +327,18 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
   const stale = Number.isFinite(fetched) && now.getTime() - fetched > STALE_MS;
   if (stale) warnings.push(`The Google listing details are from ${day(maps.fetchedAt)}. Confirm them before relying on them.`);
 
+  const noOwnWebsite = presence === "none" || presence === "profile_only";
+  const o = input.organic;
+  const candidate =
+    noOwnWebsite && o && !o.skipped
+      ? likelyOwnDomain(arr(o.branded_top_links), str(report.input?.businessName) || input.businessName)
+      : null;
+  if (candidate) {
+    warnings.push(`They may have a website at ${candidate}. Check it before saying they don't have one. If it's theirs, enter it above and rerun the audit.`);
+  }
+  // Anything concluded from a doubtful listing is doubtful too.
+  const siteFromListing = noOwnWebsite || site.source === "listing";
+
   const issues: AuditItem[] = [];
   const unverified: AuditItem[] = [];
   const working: AuditItem[] = [];
@@ -340,7 +370,8 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
         tone = "unknown";
       }
       if (tone === "gap" && !evidence) tone = "unknown";
-      const shakyListing = group === "listing" && (mismatch || stale);
+      const fromListing = group === "listing" || id === "website_presence" || siteFromListing;
+      const shakyListing = (fromListing && (mismatch || stale)) || (Boolean(candidate) && id === "website_presence");
       add(tone, {
         id,
         group,
@@ -400,7 +431,6 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
   const pages = arr(site.pagesChecked).map(safeUrl).filter((p): p is string => Boolean(p));
   fact("Pages checked", pages.join(", "));
   fact("Email on website", arr(site.emails).map(str).filter(Boolean).slice(0, 3).join(", "));
-  const o = input.organic;
   if (o && !o.skipped) {
     const rankText = (own: number | null | undefined, any: number | null | undefined, n: number | undefined) => {
       if (!n) return "no results";
@@ -434,6 +464,7 @@ export function buildAuditView(input: BuildAuditViewInput): AuditView {
     facts,
     searchResults: o && !o.skipped ? arr(o.branded_top_links).map(safeUrl).filter((u): u is string => Boolean(u)).slice(0, 8) : [],
     services,
+    noOwnWebsite,
     reviews: arr(maps.reviews)
       .filter((r) => isObj(r) && str(r.text))
       .slice(0, 3)
