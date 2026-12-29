@@ -2,7 +2,7 @@
 
 Leads from outside senders land via `POST /api/webhooks/hunter`. The inline **Run Hunter now** button saves them in-process through the same [`lib/ingest-lead.ts`](../lib/ingest-lead.ts) logic.
 
-**ICP (current):** weak Maps + weak organic presence — businesses that are **not** Map Pack / branded-SERP winners. LSA detection is out of scope for now.
+**ICP (current):** active, established, independent home-service businesses that still have a search gap worth pitching. LSA detection is out of scope for now.
 
 ---
 
@@ -39,19 +39,33 @@ If **`nemo-app-v-1`** was mistakenly wired to **`apps/outbound-crm`**, switch th
 
 ---
 
-## Weak-presence Leadfinder (C-and-below package ICP)
+## Leadfinder for established businesses
 
 ### Inline button (`Run Hunter now` on `/queue`)
 
-Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](../lib/hunter-sync.ts) + [`lib/weak-presence.ts`](../lib/weak-presence.ts):
+Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](../lib/hunter-sync.ts). The rules and thresholds are in [`lib/hunter-quality.ts`](../lib/hunter-quality.ts), and the homepage check is in [`lib/site-check.ts`](../lib/site-check.ts).
 
-1. Places Text Search → Place Details
-2. Maps prefilter (skip obvious winners before Serper spend)
-3. **Required SERP** (Serper): `site:` + branded name+city + **category** (Maps query)
-4. Keep only when SERP proves a miss (category / branded / broken site index) **and** grade C/D/F
-5. Map 1:1 packages (GBP, photos, SMS review funnel, website, SEO/SEM/GEO/AEO, …) → save keepers in-process
+1. Places Text Search over higher-ticket trades, screening every result before paying for details
+2. Place Details, including the newest reviews
+3. A quick look at the business's homepage
+4. **Required SERP** (Serper): `site:`, name + city, and the trade in the business's own city
+5. Keep businesses whose own website is missing from page one for the trade or for their name
+6. Save the best fits in-process, with the score and reasons in `profile.hunter_fit`
 
-Hard-skip when branded **and** category both hit (they are already producing organic results).
+Hunter skips a listing when:
+
+| Reason | Rule |
+|--------|------|
+| Closed | Google marks it closed, or a search result or its homepage says it closed or was acquired |
+| Dormant | Fewer than 3 photos, or no review in the past year |
+| Too small or too large | Fewer than 40 or more than 1,000 reviews, or a rating under 4.0 |
+| No working website | No site on the listing, only a social or directory page, or a missing or parked domain |
+| Chain | A known national chain or franchise, or franchise wording on the homepage |
+| Lead generation | A name that is only a city and a trade, a toll-free number, or a referral disclaimer on the homepage |
+
+Review count and trade stand in for ability to pay; Hunter has no revenue data. The rules will sometimes drop a real business, such as one named after its city. A homepage that times out or blocks the check still passes.
+
+One run normally covers up to 6 searches, 40 detail lookups, and 20 search checks. If it has found nothing, it continues through the rest of the list within those lookup limits.
 
 **Vercel env (outbound-crm):**
 
@@ -59,12 +73,12 @@ Hard-skip when branded **and** category both hit (they are already producing org
 |----------|----------|--------|
 | `GOOGLE_PLACES_API_KEY` or `GOOGLE_MAPS_API_KEY` | Yes for live hunt | Places API |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Saves leads in-process; `HUNTER_WEBHOOK_SECRET` and `OUTBOUND_CRM_PUBLIC_URL` are not used here |
-| `SERPER_API_KEY` | For organic | [serper.dev](https://serper.dev) — preferred |
+| `SERPER_API_KEY` | Yes for live hunt | [serper.dev](https://serper.dev) — preferred |
 | `SERPAPI_API_KEY` | Optional | Fallback if Serper unset |
 
 **SERP setup:** Create a Serper account → copy API key → set `SERPER_API_KEY` on Vercel → redeploy. (Google Custom Search JSON API is abandoned — closed to new GCP customers.)
 
-Without a SERP key, Hunter still prefers weak Maps (no website / low reviews / missing hours) but skips `site:` / branded checks.
+Without a working SERP key, Hunter stops with an error.
 
 ### SERP troubleshooting
 
@@ -74,10 +88,12 @@ If organic shows `skipped`:
 2. Redeploy so the runtime picks up the secret
 3. **Run Hunter now** → expect `Organic: site≈N · branded: miss|hit` in notes
 
-### GitHub Actions daily
+### GitHub Actions daily (legacy)
+
+This manual-only script still uses the **old weak-presence rules** and does not apply the filters above. Use the inline button instead.
 
 Workflow: **[`.github/workflows/hunter-daily-outbound-crm.yml`](../../../.github/workflows/hunter-daily-outbound-crm.yml)**  
-Script: **`scripts/hunter-daily-crm-sync.mjs`** — same weak-presence ranking; source `hunter_weak_presence_daily`.
+Script: **`scripts/hunter-daily-crm-sync.mjs`** — old weak-presence ranking; source `hunter_weak_presence_daily`.
 
 Sync secrets with Vercel (`HUNTER_WEBHOOK_SECRET`, `OUTBOUND_CRM_WEBHOOK_URL`, Places + `SERPER_API_KEY`). After `gh auth login`:
 
@@ -96,7 +112,7 @@ Tunable env: `MAX_LEADS`, `STRONG_REVIEW_HARD_SKIP` (default **40**), `STRONG_RE
 
 ### OpenClaw Hunter vs Places script
 
-The **OpenClaw gateway** is on GitHub (`sentientsprite/openclaw`), but Hunter’s **Maps/PinchTab** workflows usually live under **`~/.openclaw/`** on your Mac Mini. Align Mini POSTs to the same weak-presence ICP when possible.
+The **OpenClaw gateway** is on GitHub (`sentientsprite/openclaw`), but Hunter’s **Maps/PinchTab** workflows usually live under **`~/.openclaw/`** on your Mac Mini. Align Mini POSTs to the ICP above when possible.
 
 **Optional snapshot from Mini:**
 
@@ -104,7 +120,7 @@ The **OpenClaw gateway** is on GitHub (`sentientsprite/openclaw`), but Hunter’
 rsync -az --exclude '**/secrets/**' user@mini:~/.openclaw/workspace/ ./openclaw-workspace-snapshot/
 ```
 
-Default cron: **14:15 UTC daily** — edit the workflow to pause until Places billing is on.
+The daily cron is commented out in the workflow.
 
 Leads use **`external_id`** `google_place:<place_id>`.
 
@@ -122,8 +138,8 @@ Webhook fields: **`README.md`** (Hunter webhook section). Prefer posting `profil
 
 ## Operational checks
 
-- Queue **`status=new`** shows new rows. Weak-presence runs use **`hunter_weak_presence`** / **`hunter_weak_presence_daily`**.
-- Expect **low reviews / no website / thin site:** — not 4.8★ / thousands of reviews.
+- Queue **`status=new`** shows new rows. Inline runs keep the source **`hunter_weak_presence`** for compatibility; the legacy script uses **`hunter_weak_presence_daily`**.
+- Expect 40–1,000 reviews, 4.0★ or better, a working website, and a search gap. Leads added under the old rules are left as they are.
 - **`503` / `401`** → wrong Vercel env or bearer secret.
 - **`Missing GOOGLE_PLACES_API_KEY`** on **Hunter daily** workflow → expected until billing; use **fixture** workflow instead.
 - CSE / SERP errors → see SERP troubleshooting above.

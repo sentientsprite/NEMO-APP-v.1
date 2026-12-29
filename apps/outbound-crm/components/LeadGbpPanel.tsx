@@ -44,6 +44,18 @@ function GapList({ gaps }: { gaps: PreCallGap[] }) {
 
 function ProfileGrid({ profile }: { profile: LeadProfile }) {
   const website = (profile.website ?? "").trim();
+  const stored = profile.organic;
+  // Hunter judges these leads on their own website, ignoring directory pages.
+  const organic =
+    profile.hunter_fit && stored && !stored.skipped && stored.hostname && stored.category_own_rank !== undefined
+      ? {
+          ...stored,
+          branded_rank: stored.branded_own_rank,
+          branded_hit: stored.branded_result_count ? stored.branded_own_rank != null : null,
+          category_rank: stored.category_own_rank,
+          category_hit: stored.category_result_count ? stored.category_own_rank != null : null,
+        }
+      : stored;
   const hasRealWebsite = Boolean(website) && !website.startsWith("(listed");
   const packages = (profile.service_packages ?? []).filter(
     (id) => id !== "gbp_category_fix" || hasOnlyGenericTypes(profile.types),
@@ -112,6 +124,14 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
           ) : null}
         </Field>
       ) : null}
+      {profile.hunter_fit ? (
+        <Field label="Why Hunter picked this">
+          {profile.hunter_fit.score}/100 fit
+          {Array.isArray(profile.hunter_fit.reasons) && profile.hunter_fit.reasons.length
+            ? `: ${profile.hunter_fit.reasons.join(", ")}`
+            : ""}
+        </Field>
+      ) : null}
       {profile.estimated_grade ? (
         <Field label="Hunter estimate">{profile.estimated_grade} (rough guess from Hunter)</Field>
       ) : null}
@@ -122,33 +142,33 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
         <Field label="Sellable packages">{packages.join(", ")}</Field>
       ) : null}
       <Field label="Organic site: index">
-        {profile.organic?.skipped
-          ? `Skipped (${profile.organic.reason || "no SERP"})`
-          : profile.organic?.site_total_results != null
-            ? `≈ ${profile.organic.site_total_results}${profile.organic.hostname ? ` (${profile.organic.hostname})` : ""}`
+        {organic?.skipped
+          ? `Skipped (${organic.reason || "no SERP"})`
+          : organic?.site_total_results != null
+            ? `≈ ${organic.site_total_results}${organic.hostname ? ` (${organic.hostname})` : ""}`
             : "—"}
       </Field>
       <Field label="Branded organic">
-        {profile.organic?.skipped
+        {organic?.skipped
           ? "Skipped"
-          : profile.organic?.branded_hit == null
+          : organic?.branded_hit == null
             ? "—"
-            : profile.organic.branded_hit
-              ? `Hit #${profile.organic.branded_rank ?? "?"}`
+            : organic.branded_hit
+              ? `Hit #${organic.branded_rank ?? "?"}`
               : "Miss (weak brand SERP)"}
       </Field>
       <Field label="Category organic">
-        {profile.organic?.skipped
+        {organic?.skipped
           ? "Skipped"
-          : profile.organic?.category_hit == null
+          : organic?.category_hit == null
             ? "—"
-            : profile.organic.category_hit
-              ? `Hit #${profile.organic.category_rank ?? "?"}${profile.organic.category_query ? ` (${profile.organic.category_query})` : ""}`
-              : `Miss${profile.organic.category_query ? ` (${profile.organic.category_query})` : ""}`}
+            : organic.category_hit
+              ? `Hit #${organic.category_rank ?? "?"}${organic.category_query ? ` (${organic.category_query})` : ""}`
+              : `Miss${organic.category_query ? ` (${organic.category_query})` : ""}`}
       </Field>
-      {profile.organic?.fetched_at ? (
+      {organic?.fetched_at ? (
         <Field label="Organic checked">
-          {formatTime(profile.organic.fetched_at)}
+          {formatTime(organic.fetched_at)}
         </Field>
       ) : null}
     </dl>
@@ -174,7 +194,7 @@ export function LeadGbpPanel({
         </h2>
         <p className="mt-1 text-xs text-slate-500">
           {profile
-              ? "Weak-presence snapshot: GBP fields plus site:/branded organic when SERP is configured."
+              ? "Google listing details and search rankings saved for this business."
               : "No Maps snapshot yet."}
         </p>
       </div>

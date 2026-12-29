@@ -1,5 +1,5 @@
 /**
- * In-deployment Hunter sync: SERP-first Places discovery (3–5 new keepers),
+ * In-deployment Hunter sync: Places discovery of 3–5 established businesses,
  * otherwise upsert fixtures. Saves leads in-process through `ingestLead`,
  * the same validation and save logic `/api/webhooks/hunter` uses.
  */
@@ -8,27 +8,32 @@ import { join } from "node:path";
 
 import {
   cityHintFromAddressOrQuery,
+  hostnameFromUrl,
   isOrganicSearchConfigured,
   organicFootprint,
   probeOrganicSearch,
+  serpSearch,
   type OrganicFootprint,
+  type SerpHit,
+  type SerpSearchResult,
 } from "@/lib/custom-search";
+import {
+  latestReviewAt,
+  localCategoryQuery,
+  qualifyProspect,
+  screenListing,
+  screenSearchHit,
+  searchName,
+  searchSaysClosed,
+  type SkipReason,
+} from "@/lib/hunter-quality";
 import { INGEST_MISCONFIGURED_DETAIL, ingestLead } from "@/lib/ingest-lead";
-import type { LeadProfile } from "@/lib/lead-profile";
-import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey } from "@/lib/places";
+import type { LeadFit, LeadProfile } from "@/lib/lead-profile";
+import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey, type PlaceDetailsResult } from "@/lib/places";
+import { checkWebsite } from "@/lib/site-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseServiceConfigured } from "@/lib/supabase/env";
-import {
-  combineOpportunityScore,
-  formatOrganicNotes,
-  formatPackageNotes,
-  mapsWorthSerpSpend,
-  rankHunterKeepers,
-  shouldHardSkipStrongPresence,
-  shouldKeepWeakProspect,
-  type ProspectGrade,
-  type ServicePackageGap,
-} from "@/lib/weak-presence";
+import { formatOrganicNotes, formatPackageNotes, type ServicePackageGap } from "@/lib/weak-presence";
 
 export type HunterSyncResult =
   | { ok: true; mode: "places" | "fixtures"; posted: number; message: string }
@@ -45,13 +50,13 @@ type LeadBody = {
   profile?: LeadProfile;
 };
 
-/** Diversified Wasatch Front trades — avoid re-hitting the same Map Pack every run. */
+/** Higher-ticket Wasatch Front trades, mixed so one run doesn't fill up on a single trade. */
 const DEFAULT_QUERIES = [
   "HVAC contractor Murray UT",
   "plumbing services Midvale UT",
   "electrician West Valley City UT",
   "roofing contractor Sandy UT",
-  "concrete sealing West Jordan UT",
+  "concrete contractor West Jordan UT",
   "landscaping Taylorsville UT",
   "garage door repair Ogden UT",
   "painting contractor Lehi UT",
@@ -59,19 +64,24 @@ const DEFAULT_QUERIES = [
   "pest control Draper UT",
   "tree service Bountiful UT",
   "flooring contractor Provo UT",
-  "handyman Layton UT",
-  "window cleaning Orem UT",
-  "appliance repair Herriman UT",
+  "home remodeling contractor Layton UT",
+  "window replacement Orem UT",
+  "water damage restoration Herriman UT",
   "gutter installation Riverton UT",
-  "house cleaning American Fork UT",
+  "HVAC contractor American Fork UT",
   "drywall contractor Kaysville UT",
-  "carpet cleaning Spanish Fork UT",
-  "pressure washing Tooele UT",
+  "plumbing services Spanish Fork UT",
+  "roofing contractor Tooele UT",
 ];
 
 /** Stop looking for leads after this long, leaving time to save inside the 60s route limit. */
 const SEARCH_BUDGET_MS = 45_000;
-const PARALLEL_CANDIDATES = 4;
+const PARALLEL_CANDIDATES = 6;
+/** Spending limits for one run. */
+const MAX_QUERIES = 6;
+const QUERIES_PER_ROUND = 2;
+const MAX_DETAILS = 40;
+const MAX_SEARCH_CHECKS = 20;
 
 /** Start after the query that produced the newest lead, so each run covers fresh ground. */
 export function rotateQueries(queries: string[], last: string | null | undefined): string[] {
@@ -123,21 +133,22 @@ async function loadKnownLeads(): Promise<{ ids: Set<string>; lastQuery: string |
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("outbound_leads")
-      .select("external_id, maps_query:profile->>maps_query")
+      .select("external_id, maps_query:profile->>maps_query, resume_after:profile->>hunter_resume_after")
       .like("external_id", "google_place:%")
       .order("created_at", { ascending: false })
       .limit(2000);
     if (error || !data) return null;
     const ids = new Set<string>();
     let lastQuery: string | null = null;
-    for (const row of data as Array<{ external_id?: unknown; maps_query?: unknown }>) {
+    for (const row of data as Array<{ external_id?: unknown; maps_query?: unknown; resume_after?: unknown }>) {
       const ext = typeof row.external_id === "string" ? row.external_id : "";
       if (ext.startsWith("google_place:")) {
         ids.add(ext.slice("google_place:".length));
       }
-      if (!lastQuery && typeof row.maps_query === "string" && DEFAULT_QUERIES.includes(row.maps_query)) {
-        lastQuery = row.maps_query;
-      }
+      const marker = [row.resume_after, row.maps_query].find(
+        (q): q is string => typeof q === "string" && DEFAULT_QUERIES.includes(q),
+      );
+      if (!lastQuery && marker) lastQuery = marker;
     }
     return { ids, lastQuery };
   } catch {
@@ -167,14 +178,14 @@ function loadFixtures(): LeadBody[] {
   return parsed;
 }
 
-async function textSearch(key: string, query: string): Promise<Array<{ place_id?: string; name?: string }>> {
+async function textSearch(key: string, query: string): Promise<PlaceDetailsResult[]> {
   const u = new URL("https://maps.googleapis.com/maps/api/place/textsearch/json");
   u.searchParams.set("query", query);
   u.searchParams.set("key", key);
   const res = await fetch(u, { signal: AbortSignal.timeout(10_000) });
   const data = (await res.json()) as {
     status: string;
-    results?: Array<{ place_id?: string; name?: string }>;
+    results?: PlaceDetailsResult[];
     error_message?: string;
   };
   if (data.status === "ZERO_RESULTS") return [];
@@ -194,7 +205,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     return {
       ok: false,
       error:
-        "SERPER_API_KEY required — Hunter only keeps leads with SERP-proven category/brand/site misses.",
+        "SERPER_API_KEY required — Hunter only keeps leads with a search gap it can confirm.",
     };
   }
 
@@ -212,63 +223,54 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
 
   const queries = rotateQueries(DEFAULT_QUERIES, known.lastQuery);
   const seen = new Set<string>();
-  const candidates: Array<{ placeId: string; query: string }> = [];
-  // Wide pool — we skip known + blocked, then SERP-filter down to `target`.
-  const poolCap = Math.max(target * 8, 40);
+  const seenHosts = new Set<string>();
+  const skipped: Partial<Record<SkipReason, number>> = {};
+  const skip = (reason: SkipReason) => {
+    skipped[reason] = (skipped[reason] ?? 0) + 1;
+  };
 
-  for (const query of queries) {
-    if (candidates.length >= poolCap || Date.now() >= deadline) break;
-    let results: Array<{ place_id?: string; name?: string }>;
-    try {
-      results = await textSearch(key, query);
-    } catch (e) {
-      return {
-        ok: false,
-        error: `Places search failed: ${e instanceof Error ? e.message : String(e)}`,
-      };
-    }
-    for (const hit of results.slice(0, 10)) {
-      if (!hit.place_id || seen.has(hit.place_id)) continue;
-      if (knownPlaceIds.has(hit.place_id)) continue;
-      if (isBlockedTestBusiness(hit.name || "", hit.place_id)) continue;
-      seen.add(hit.place_id);
-      candidates.push({ placeId: hit.place_id, query });
-      if (candidates.length >= poolCap) break;
-    }
-  }
-
+  type Candidate = { placeId: string; query: string; reviews: number };
   type Ranked = {
     name: string;
     phone: string;
     placeId: string;
     query: string;
     profile: LeadProfile;
-    opportunity: number;
-    reasons: string[];
+    fit: LeadFit;
     organic: OrganicFootprint;
-    grade: ProspectGrade;
     packages: ServicePackageGap[];
   };
 
   const ranked: Ranked[] = [];
-  const deferredOrganic: OrganicFootprint = {
-    skipped: true,
-    reason: "deferred",
-  };
-  /** Cap Serper spend so the run finishes inside Vercel maxDuration. */
-  const maxSerpCandidates = Math.max(target * 4, 16);
-  let serpAttempts = 0;
+  /** Look at a few extra so the best fits can be chosen. */
+  const wanted = target + 3;
+  let detailsUsed = 0;
+  let detailsFailed = 0;
+  let detailsError = "";
+  let searchChecks = 0;
   let serpError = "";
-  let next = 0;
+  let lastSearched = queries[0]!;
 
-  const evaluate = async (c: { placeId: string; query: string }): Promise<void> => {
-    let det: Awaited<ReturnType<typeof fetchPlaceDetails>>;
+  // Businesses in the same trade and city share one search.
+  const searches = new Map<string, Promise<SerpSearchResult>>();
+  const cachedSearch = (q: string, num?: number) => {
+    const k = `${num}:${q.toLowerCase()}`;
+    let hit = searches.get(k);
+    if (!hit) searches.set(k, (hit = serpSearch(q, num)));
+    return hit;
+  };
+
+  const evaluate = async (c: Candidate): Promise<void> => {
+    detailsUsed++;
+    let det: PlaceDetailsResult | null;
     try {
-      det = await fetchPlaceDetails(c.placeId);
-    } catch {
+      det = await fetchPlaceDetails(c.placeId, 10_000, true);
+    } catch (e) {
+      detailsFailed++;
+      detailsError ||= e instanceof Error ? e.message : String(e);
       return;
     }
-    if (!det || det.business_status === "CLOSED_PERMANENTLY") return;
+    if (!det) return;
     const phone = det.formatted_phone_number?.trim();
     if (!phone) return;
 
@@ -277,74 +279,137 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     if (isBlockedTestBusiness(name, placeId)) return;
     if (knownPlaceIds.has(placeId)) return;
 
-    let profile = placeDetailsToProfile(det, { maps_query: c.query });
+    const listingSkip = screenListing(det, c.query);
+    if (listingSkip) return skip(listingSkip);
 
-    if (shouldHardSkipStrongPresence(profile, deferredOrganic)) return;
-    if (!mapsWorthSerpSpend(profile)) return;
-    if (serpAttempts >= maxSerpCandidates || Date.now() >= deadline) return;
+    const profile = placeDetailsToProfile(det, { maps_query: c.query });
+    const website = profile.website!;
+    const listedHost = hostnameFromUrl(website)!;
+    if (seenHosts.has(listedHost)) return;
+    seenHosts.add(listedHost);
 
-    serpAttempts++;
-    const city = cityHintFromAddressOrQuery(profile.address, c.query);
+    const site = await checkWebsite(website);
+    if (site.skip) return skip(site.skip);
+    // A site that forwards to another domain ranks under that domain.
+    const searchedSite = site.movedTo ?? website;
+    const host = hostnameFromUrl(searchedSite)!;
+    if (host !== listedHost) {
+      if (seenHosts.has(host)) return;
+      seenHosts.add(host);
+    }
+    if (searchChecks >= MAX_SEARCH_CHECKS || serpError || Date.now() >= deadline) return;
+
+    searchChecks++;
+    const shortName = searchName(name);
+    let branded: SerpHit[] = [];
     const organic = await organicFootprint({
-      website: profile.website,
-      businessName: name,
-      city,
-      categoryQuery: c.query,
+      website: searchedSite,
+      businessName: shortName,
+      city: cityHintFromAddressOrQuery(profile.address, c.query),
+      categoryQuery: localCategoryQuery(c.query, profile.address),
+      search: cachedSearch,
+      onBrandedResults: (items) => {
+        branded = items;
+      },
     });
 
     if (organic.skipped) {
       serpError ||= organic.reason || "unknown";
       return;
     }
+    if (searchSaysClosed(branded, shortName, host)) return skip("closed");
 
-    profile = { ...profile, organic };
-
-    if (shouldHardSkipStrongPresence(profile, organic)) return;
-
-    const breakdown = combineOpportunityScore(profile, organic);
-    if (!shouldKeepWeakProspect(breakdown, organic, profile)) return;
+    const qualified = qualifyProspect(profile, organic, latestReviewAt(det));
+    if (!qualified) return skip("already_ranking");
     if (knownPlaceIds.has(placeId)) return;
-
-    profile = {
-      ...profile,
-      opportunity_score: breakdown.total,
-      estimated_grade: breakdown.estimatedGrade,
-      service_packages: breakdown.packages.map((p) => p.id),
-    };
 
     ranked.push({
       name,
       phone,
       placeId,
       query: c.query,
-      profile,
-      opportunity: breakdown.total,
-      reasons: breakdown.reasons,
+      profile: {
+        ...profile,
+        organic,
+        hunter_fit: qualified.fit,
+        service_packages: qualified.packages.map((p) => p.id),
+      },
+      fit: qualified.fit,
       organic,
-      grade: breakdown.estimatedGrade,
-      packages: breakdown.packages,
+      packages: qualified.packages,
     });
     // Mark so we don't post the same place twice in one run.
     knownPlaceIds.add(placeId);
   };
 
-  const worker = async () => {
-    while (next < candidates.length && ranked.length < target && serpAttempts < maxSerpCandidates && !serpError && Date.now() < deadline) {
-      await evaluate(candidates[next++]!);
+  const more = () =>
+    ranked.length < wanted && detailsUsed < MAX_DETAILS && searchChecks < MAX_SEARCH_CHECKS && !serpError && Date.now() < deadline;
+
+  const hunt = async () => {
+    for (let i = 0; i < queries.length && more(); i += QUERIES_PER_ROUND) {
+      // Extras only come from searches already paid for.
+      if (ranked.length >= target) break;
+      // An empty run leaves no marker, so keep going rather than repeat the same searches next time.
+      if (i >= MAX_QUERIES && ranked.length) break;
+      const round = queries.slice(i, i + QUERIES_PER_ROUND);
+      const found = await Promise.all(round.map((q) => textSearch(key, q)));
+      lastSearched = round[round.length - 1]!;
+
+      const lists = found.map((results, r) => {
+        const query = round[r]!;
+        const list: Candidate[] = [];
+        for (const hit of results) {
+          if (!hit.place_id || seen.has(hit.place_id)) continue;
+          if (knownPlaceIds.has(hit.place_id)) continue;
+          if (isBlockedTestBusiness(hit.name || "", hit.place_id)) continue;
+          seen.add(hit.place_id);
+          const early = screenSearchHit(hit, query);
+          if (early) skip(early);
+          else list.push({ placeId: hit.place_id, query, reviews: hit.user_ratings_total ?? 0 });
+        }
+        return list.sort((x, y) => y.reviews - x.reviews);
+      });
+      // Alternate between trades.
+      const candidates: Candidate[] = [];
+      for (let n = 0; lists.some((l) => n < l.length); n++) {
+        for (const l of lists) if (l[n]) candidates.push(l[n]!);
+      }
+
+      let next = 0;
+      const worker = async () => {
+        while (next < candidates.length && more()) await evaluate(candidates[next++]!);
+      };
+      await Promise.all(Array.from({ length: PARALLEL_CANDIDATES }, worker));
     }
   };
-  await beforeDeadline(Promise.all(Array.from({ length: PARALLEL_CANDIDATES }, worker)), deadline, []);
+
+  let placesError = "";
+  await beforeDeadline(
+    hunt().catch((e) => {
+      placesError = e instanceof Error ? e.message : String(e);
+    }),
+    deadline,
+    undefined,
+  );
   const outOfTime = Date.now() >= deadline;
 
   // Keep whatever was found before a failure or the deadline.
-  const winners = rankHunterKeepers([...ranked]).slice(0, target);
+  const winners = [...ranked].sort((x, y) => y.fit.score - x.fit.score).slice(0, target);
   if (!winners.length && serpError) {
     return { ok: false, error: `SERP failed mid-run (${serpError}). Fix Serper, then re-run.` };
   }
+  if (!winners.length && placesError) {
+    return { ok: false, error: `Places search failed: ${placesError}` };
+  }
+  if (!winners.length && detailsFailed && detailsFailed === detailsUsed) {
+    return { ok: false, error: `Places details failed: ${detailsError}` };
+  }
+  console.info("[hunter] skipped", JSON.stringify(skipped));
 
   let posted = 0;
   let saveError = "";
-  for (const w of winners) {
+  // The queue shows the newest first, so save the best fit last.
+  for (const w of [...winners].reverse()) {
     const website = w.profile.website;
     const mapsUrl = w.profile.maps_url;
     const rating = w.profile.rating;
@@ -354,11 +419,11 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       name: w.name,
       company: w.name,
       phone: w.phone,
+      // Kept for existing filters and the queue's handling of Hunter notes.
       source: "hunter_weak_presence",
       external_id: `google_place:${w.placeId}`,
       notes: [
-        `Grade: ${w.grade} (SERP-proven package ICP)`,
-        `Opportunity: ${w.opportunity}/100 (${w.reasons.slice(0, 8).join(", ")})`,
+        `Fit: ${w.fit.score}/100 (${w.fit.reasons.join(", ")})`,
         formatPackageNotes(w.packages),
         `Reviews: ${reviews} · Rating: ${rating ?? "n/a"}`,
         website ? `Website: ${website}` : "Website: no",
@@ -366,11 +431,11 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
         mapsUrl ? `Maps: ${mapsUrl}` : null,
         `Maps query: ${w.query}`,
         w.profile.address ? `Address: ${w.profile.address}` : null,
-        "Pipeline: outbound-crm SERP-first package Leadfinder",
+        "Pipeline: outbound-crm established-business Leadfinder",
       ]
         .filter(Boolean)
         .join(" · "),
-      profile: w.profile,
+      profile: { ...w.profile, hunter_resume_after: lastSearched },
     });
     if (saved.ok) posted++;
     else if (!saveError) saveError = saved.error;
@@ -388,7 +453,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       ok: false,
       error: outOfTime
         ? "Hunter ran out of time before finding a lead. Try again in a moment."
-        : "Found 0 new SERP-proven keepers (skipped known + test businesses). The search list may be used up and need new trades or cities.",
+        : "Found 0 new established businesses that fit. The search list may be used up and need new trades or cities.",
     };
   }
 
@@ -440,7 +505,7 @@ async function runFixtureSync(): Promise<HunterSyncResult> {
   };
 }
 
-/** Prefer live Places weak-presence Leadfinder; fall back to fixtures. */
+/** Prefer live Places Leadfinder; fall back to fixtures. */
 export async function runHunterSyncInline(maxLeads = TARGET_MAX, budgetMs = SEARCH_BUDGET_MS): Promise<HunterSyncResult> {
   // Stop before spending Places / SERP calls if leads cannot be saved.
   if (!isSupabaseServiceConfigured()) {

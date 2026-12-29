@@ -47,27 +47,41 @@ function mockDb(url, init) {
   return json({ id: saved.id }, 201);
 }
 
+const DAY = 86_400;
+const daysAgo = (d) => Math.floor(Date.now() / 1000) - d * DAY;
+const place = (n, extra = {}) => ({
+  place_id: `place${n}`,
+  name: `Zephyrine Heating ${n}`,
+  formatted_phone_number: `(801) 555-01${String(n).padStart(2, "0")}`,
+  formatted_address: "1 Main St, Murray, UT 84107",
+  business_status: "OPERATIONAL",
+  rating: 4.7,
+  user_ratings_total: 100 + n,
+  website: `https://zephyrine${n}.example/`,
+  types: ["general_contractor"],
+  opening_hours: { open_now: true },
+  photos: Array(10).fill({}),
+  reviews: [{ time: daysAgo(10) }],
+  ...extra,
+});
+
+let places;
+let sites;
+let serp;
+
 function mockPlaces(url) {
   if (url.pathname.includes("textsearch")) {
-    const results = [1, 2, 3, 4, 5].map((n) => ({ place_id: `place${n}`, name: `Zephyrine Heating ${n}` }));
+    const results = places.map(({ place_id, name, formatted_address, business_status, rating, user_ratings_total }) => ({
+      place_id, name, formatted_address, business_status, rating, user_ratings_total,
+    }));
     return json({ status: "OK", results });
   }
-  const id = url.searchParams.get("place_id");
-  const n = id.slice(-1);
-  return json({
-    status: "OK",
-    result: {
-      place_id: id,
-      name: `Zephyrine Heating ${n}`,
-      formatted_phone_number: `(801) 555-010${n}`,
-      formatted_address: "1 Main St, Murray, UT 84107",
-      business_status: "OPERATIONAL",
-      rating: 3.5,
-      user_ratings_total: 4,
-      types: ["electrician"],
-    },
-  });
+  assert.equal(url.searchParams.get("reviews_sort"), "newest");
+  assert.match(url.searchParams.get("fields"), /,reviews$/);
+  return json({ status: "OK", result: places.find((p) => p.place_id === url.searchParams.get("place_id")) });
 }
+
+const directory = Array.from({ length: 8 }, (_, i) => ({ link: `https://directory${i}.example.org/list`, title: "Directory listing" }));
 
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -75,7 +89,11 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.origin === DB) return mockDb(url, init);
   if (url.hostname === "maps.googleapis.com") return mockPlaces(url);
   if (url.hostname === "google.serper.dev") {
-    return json({ organic: [{ link: "https://directory.example.org/list", title: "Directory listing" }] });
+    const { q } = JSON.parse(init.body);
+    return json({ organic: serp(q), searchInformation: { totalResults: 50 } });
+  }
+  if (url.hostname.endsWith(".example")) {
+    return sites[url.hostname]?.() ?? new Response("<h1>Family owned heating</h1><a href='tel:8015550100'>Call</a>");
   }
   // Behave like Vercel Authentication in front of the app.
   return json({ error: "protected" }, 401);
@@ -101,6 +119,9 @@ beforeEach(() => {
   leads = [];
   calls = [];
   failWrites = false;
+  places = [1, 2, 3, 4, 5].map((n) => place(n));
+  sites = {};
+  serp = () => directory;
   setSession({ user: null, error: null });
   for (const k of ["GOOGLE_PLACES_API_KEY", "GOOGLE_MAPS_API_KEY", "SERPER_API_KEY", "SERPAPI_API_KEY"]) {
     delete process.env[k];
@@ -125,6 +146,8 @@ test("Places sync saves leads in-process and skips known ones on rerun", async (
   assert.match(leads[0].external_id, /^google_place:place/);
   assert.match(leads[0].phone_normalized, /^\+1801555010\d$/);
   assert.equal(leads[0].profile.organic.skipped, false);
+  assert.ok(leads[0].profile.hunter_fit.score > 0);
+  assert.match(leads[0].notes, /^Fit: \d+\/100/);
   assert.deepEqual(selfCalls(), []);
 
   const again = await runHunterSyncInline(5);
@@ -240,4 +263,47 @@ test("Hunter rotates searches and keeps leads found before the deadline", async 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("Hunter drops weak, closed, dormant, chain, and lead-gen listings", async () => {
+  usePlaces();
+  places = [
+    place(1),
+    place(2, { user_ratings_total: 15 }),
+    place(3, { business_status: "CLOSED_TEMPORARILY" }),
+    place(4, { name: "Roto-Rooter Plumbing" }),
+    place(5, { name: "Murray Heating Repair LLC" }),
+    place(6, { website: undefined, photos: [], opening_hours: undefined }),
+    place(7, { reviews: [{ time: daysAgo(500) }] }),
+    place(8, { formatted_phone_number: "(888) 555-0100" }),
+    place(9, { website: "https://gone.example/" }),
+    place(10),
+    place(11, { name: "Quillfeather Air" }),
+    place(12),
+    place(13, { name: "Bramblewood Air", user_ratings_total: 400 }),
+  ];
+  sites["zephyrine10.example"] = () => new Response("<p>This site is a free service to assist homeowners in connecting with local service providers.</p>");
+  serp = (q) => {
+    if (q.startsWith('"Quillfeather Air"')) return [{ link: "https://www.yelp.com/biz/q", title: "QUILLFEATHER AIR - CLOSED - Updated" }, ...directory];
+    if (!q.startsWith('"') && !q.startsWith("site:")) return [{ link: "https://zephyrine12.example/", title: "Heating" }, ...directory];
+    if (q.startsWith('"Zephyrine Heating 12"')) return [{ link: "https://zephyrine12.example/", title: "Zephyrine" }, ...directory];
+    return directory;
+  };
+  const result = await runHunterSyncInline(5);
+  assert.equal(result.posted, 2, result.error);
+  // Best fit is saved last so it tops the queue.
+  assert.deepEqual(leads.map((l) => l.external_id), ["google_place:place1", "google_place:place13"]);
+  const detailed = calls.filter((u) => u.pathname.includes("details")).map((u) => u.searchParams.get("place_id"));
+  for (const n of [2, 3, 4, 5]) assert.ok(!detailed.includes(`place${n}`), `place${n} should be screened early`);
+});
+
+test("the next run resumes after the last search of the previous run", async () => {
+  usePlaces();
+  await runHunterSyncInline(5);
+  const resume = leads[0].profile.hunter_resume_after;
+  assert.equal(resume, "plumbing services Midvale UT");
+  leads = [{ id: "old", external_id: "google_place:old", maps_query: "HVAC contractor Murray UT", resume_after: resume }];
+  calls = [];
+  await runHunterSyncInline(5);
+  assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "electrician West Valley City UT");
 });

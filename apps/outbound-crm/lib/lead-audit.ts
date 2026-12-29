@@ -9,6 +9,7 @@ import {
   type AuditView,
 } from "@/lib/audit-report";
 import { isOrganicSearchConfigured, organicFootprint, type OrganicFootprint } from "@/lib/custom-search";
+import { searchName } from "@/lib/hunter-quality";
 import { leadLocation, specificPlaceTypes } from "@/lib/lead-location";
 import { resolveLeadProfile, type LeadProfile, type PreCallGap } from "@/lib/lead-profile";
 import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey } from "@/lib/places";
@@ -138,7 +139,7 @@ export async function auditLead(lead: AuditableLead, manualWebsite: string | nul
       website,
       maps: hasSnapshot ? snapshotFrom(profile, listingName, listingPhone, hours) : null,
     }),
-    searchCheck({ website, businessName, city: loc?.city ?? city ?? "", categoryQuery: query }),
+    searchCheck({ website, businessName: profile.hunter_fit ? searchName(businessName) : businessName, city: loc?.city ?? city ?? "", categoryQuery: query }),
   ]);
   if (!audit.ok) return audit;
   const { report } = audit;

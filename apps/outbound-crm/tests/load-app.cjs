@@ -20,6 +20,11 @@ require.cache["@/lib/supabase/server"] = {
 };
 const cachePath = require.resolve("next/cache");
 require.cache[cachePath] = { id: cachePath, filename: cachePath, loaded: true, exports: { revalidatePath: () => {} } };
+// Hosts named gone.* don't resolve and internal.* resolve privately.
+require("node:dns/promises").lookup = async (host) => {
+  if (host.startsWith("gone.")) throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+  return [{ address: host.startsWith("internal.") ? "10.0.0.5" : "93.184.215.14", family: 4 }];
+};
 require.extensions[".ts"] = (mod, filename) => {
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     fileName: filename,

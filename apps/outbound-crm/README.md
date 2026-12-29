@@ -172,7 +172,7 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | Activity log | `call_attempt`, `note`, `status_change` — append-only |
 | Queue | Default: latest **new** leads (limit 25); status tabs with counts; filters: status, source, search, limit |
 | Lead detail | **Call** uses `tel:` on phones and opens Google Voice on desktop, with a copy-number button. **`mailto:`** if email. One note box is saved with the chosen outcome, which then opens the next lead. |
-| Run Hunter | Rotates through the search list, stops searching after 45s, and saves what it found. |
+| Run Hunter | Keeps active, established independent businesses (rules in `lib/hunter-quality.ts`). Rotates through the search list, stops searching after 45s, and saves what it found. |
 | Run Audit | Refreshes Places and search data, calls `POST https://local-lead-lab.com/api/internal/audit` with an HMAC token derived from `HUNTER_WEBHOOK_SECRET`, and stores the report at `profile.instant_audit` and talking points at `profile.crm_audit`. Waits up to 70s. |
 
 ## Non-goals (v1)
