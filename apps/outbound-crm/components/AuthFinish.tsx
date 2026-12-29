@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { safeNextPath } from "@/lib/auth-redirect";
+import { authLinkError, safeNextPath } from "@/lib/auth-redirect";
 import { createClient } from "@/lib/supabase/client";
 
 function hashParams(): URLSearchParams {
@@ -36,7 +36,7 @@ export function AuthFinish() {
       if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (error) {
-          router.replace(`/login?error=${encodeURIComponent(error.message)}`);
+          router.replace(`/login?error=${encodeURIComponent(authLinkError(error.message))}`);
           return;
         }
       } else {
@@ -84,6 +84,9 @@ export function AuthFinish() {
     <div className="mx-auto mt-12 max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <h1 className="text-xl font-semibold text-slate-900">Prana Outbound CRM</h1>
       <p className="mt-3 text-sm text-slate-600">{message}</p>
+      {message.startsWith("This email link") ? (
+        <a href="/login" className="mt-4 inline-block py-2 text-sm font-medium text-indigo-600 underline">Back to sign in</a>
+      ) : null}
     </div>
   );
 }

@@ -1,18 +1,21 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { LeadWorkflow } from "@/components/LeadWorkflow";
+import { findNextLead, leadHref, queueHref, queueStatus } from "@/lib/lead-queue";
+import { isMobileDevice } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
 import type { OutboundActivity, OutboundLead } from "@/lib/types";
 
-export const maxDuration = 60;
-
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
 }
 
-export default async function LeadDetailPage({ params }: PageProps) {
+export default async function LeadDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const queue = queueStatus((await searchParams).from);
   const supabase = await createClient();
 
   const { data: lead, error } = await supabase.from("outbound_leads").select("*").eq("id", id).single();
@@ -21,22 +24,28 @@ export default async function LeadDetailPage({ params }: PageProps) {
 
   const row = lead as OutboundLead;
 
-  const { data: activities } = await supabase
-    .from("outbound_activities")
-    .select("*")
-    .eq("lead_id", id)
-    .order("created_at", { ascending: false });
+  const [{ data: activities, error: logErr }, next] = await Promise.all([
+    supabase.from("outbound_activities").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
+    findNextLead(supabase, row, queue),
+  ]);
 
   const log = (activities ?? []) as OutboundActivity[];
+  const mobile = isMobileDevice((await headers()).get("user-agent"));
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm">
-        <Link href="/queue" className="text-indigo-600">
+    <div className="space-y-3">
+      <nav className="flex items-center justify-between gap-3 text-sm font-medium">
+        <Link href={queueHref(queue)} className="py-3 text-indigo-600">
           ← Queue
         </Link>
-      </p>
-      <LeadWorkflow lead={row} activities={log} />
+        {next ? (
+          <Link href={leadHref(next.id, queue)} className="py-3 text-indigo-600">
+            Next lead →
+          </Link>
+        ) : null}
+      </nav>
+      {logErr ? <p className="text-sm text-rose-700">Couldn&apos;t load this lead&apos;s activity. Reload to try again.</p> : null}
+      <LeadWorkflow key={row.id} lead={row} activities={log} mobile={mobile} queue={queue} next={next} />
     </div>
   );
 }

@@ -13,12 +13,33 @@ export function normalizePhone(input: string): string {
   return "";
 }
 
-export function isEmailOnlyLead(phoneNormalized: string): boolean {
-  return phoneNormalized.startsWith("lvs:");
+export function isEmailOnlyLead(phoneNormalized: string | null | undefined): boolean {
+  return !dialableNumber(phoneNormalized);
+}
+
+/** E.164-style number, or null for placeholders such as "lvs:…" and "spryte:…". */
+export function dialableNumber(phone: string | null | undefined): string | null {
+  const raw = (phone ?? "").trim();
+  if (!raw || /[a-z:]/i.test(raw.replace(/\s*(ext\.?|x)\s*\d+$/i, ""))) return null;
+  const digits = raw.replace(/\s*(ext\.?|x)\s*\d+$/i, "").replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) return null;
+  return digits.length === 10 && !raw.startsWith("+") ? `+1${digits}` : `+${digits}`;
 }
 
 export function telHref(phoneNormalized: string): string {
-  if (isEmailOnlyLead(phoneNormalized)) return "#";
-  const n = phoneNormalized.replace(/\D/g, "");
-  return n ? `tel:${phoneNormalized}` : "#";
+  const n = dialableNumber(phoneNormalized);
+  return n ? `tel:${n}` : "#";
+}
+
+/** Google's documented link for opening Voice with a number filled in. */
+export function googleVoiceHref(phoneNormalized: string): string {
+  const n = dialableNumber(phoneNormalized);
+  return n ? `https://voice.google.com/u/0/calls?a=nc,${encodeURIComponent(n)}` : "https://voice.google.com/";
+}
+
+/** Phones and tablets use their own dialer. iPads report a Mac user agent, so check touch too. */
+export function isMobileDevice(userAgent: string | null | undefined, maxTouchPoints = 0): boolean {
+  const ua = userAgent ?? "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  return /Macintosh/i.test(ua) && maxTouchPoints > 1;
 }

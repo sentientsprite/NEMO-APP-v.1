@@ -1,3 +1,5 @@
+import { formatTime } from "@/lib/lead-queue";
+import { hasOnlyGenericTypes } from "@/lib/lead-location";
 import {
   buildPreCallGaps,
   resolveLeadProfile,
@@ -43,15 +45,14 @@ function GapList({ gaps }: { gaps: PreCallGap[] }) {
 function ProfileGrid({ profile }: { profile: LeadProfile }) {
   const website = (profile.website ?? "").trim();
   const hasRealWebsite = Boolean(website) && !website.startsWith("(listed");
+  const packages = (profile.service_packages ?? []).filter(
+    (id) => id !== "gbp_category_fix" || hasOnlyGenericTypes(profile.types),
+  );
   const hoursLabel =
     profile.has_hours == null
       ? "—"
       : profile.has_hours
-        ? profile.hours_open_now == null
-          ? "Listed"
-          : profile.hours_open_now
-            ? "Listed · open now"
-            : "Listed · closed now"
+        ? "Listed"
         : "Missing";
 
   return (
@@ -94,11 +95,11 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
       </Field>
       {profile.fetched_at ? (
         <Field label="Snapshot">
-          {new Date(profile.fetched_at).toLocaleString()}
+          {formatTime(profile.fetched_at)}
         </Field>
       ) : null}
       {profile.lvs?.grade ? (
-        <Field label="LVS audit (CRM score)">
+        <Field label="Old LVS audit">
           {profile.lvs.grade}
           {typeof profile.lvs.score === "number" ? ` / ${profile.lvs.score}` : ""}
           {profile.lvs.reportUrl ? (
@@ -110,19 +111,15 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
             </>
           ) : null}
         </Field>
-      ) : (
-        <Field label="LVS audit (CRM score)">
-          <span className="font-medium text-amber-800">Not run — Hunter grade is not the audit</span>
-        </Field>
-      )}
+      ) : null}
       {profile.estimated_grade ? (
-        <Field label="Hunter estimate">{profile.estimated_grade} (Maps/SERP guess, not LVS)</Field>
+        <Field label="Hunter estimate">{profile.estimated_grade} (rough guess from Hunter)</Field>
       ) : null}
       {profile.opportunity_score != null ? (
         <Field label="Opportunity score">{profile.opportunity_score}/100 (higher = weaker presence)</Field>
       ) : null}
-      {(profile.service_packages ?? []).length ? (
-        <Field label="Sellable packages">{(profile.service_packages ?? []).join(", ")}</Field>
+      {packages.length ? (
+        <Field label="Sellable packages">{packages.join(", ")}</Field>
       ) : null}
       <Field label="Organic site: index">
         {profile.organic?.skipped
@@ -151,7 +148,7 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
       </Field>
       {profile.organic?.fetched_at ? (
         <Field label="Organic checked">
-          {new Date(profile.organic.fetched_at).toLocaleString()}
+          {formatTime(profile.organic.fetched_at)}
         </Field>
       ) : null}
     </dl>
@@ -194,7 +191,7 @@ export function LeadGbpPanel({
         </>
       ) : (
         <p className="text-sm text-slate-600">
-          Notes may still have a free-text blob. Run Audit on this lead for a full scorecard + call track.
+          Notes may still have a free-text blob. Run Audit on this lead for findings and talking points.
         </p>
       )}
     </section>

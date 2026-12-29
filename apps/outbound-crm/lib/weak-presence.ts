@@ -7,6 +7,7 @@
  * Higher opportunity = weaker presence = better dial target.
  */
 import type { OrganicFootprint } from "@/lib/custom-search";
+import { hasOnlyGenericTypes } from "@/lib/lead-location";
 import type { LeadProfile } from "@/lib/lead-profile";
 
 /** Soft prefer under this review count when scoring. */
@@ -100,11 +101,7 @@ export function listServicePackageGaps(
   const photos = profile.photo_count ?? 0;
   const rating = profile.rating ?? 0;
 
-  const types = (profile.types ?? []).join(" ");
-  if (
-    /\bestablishment\b/i.test(types) &&
-    !/\b(plomb|hvac|electr|roof|contractor|seal|landscap|dental|paint|garage|pest|fence)\b/i.test(types)
-  ) {
+  if (hasOnlyGenericTypes(profile.types)) {
     packages.push({
       id: "gbp_category_fix",
       label: "GBP primary category correction",

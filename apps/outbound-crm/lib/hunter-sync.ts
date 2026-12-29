@@ -57,7 +57,40 @@ const DEFAULT_QUERIES = [
   "painting contractor Lehi UT",
   "fence company South Jordan UT",
   "pest control Draper UT",
+  "tree service Bountiful UT",
+  "flooring contractor Provo UT",
+  "handyman Layton UT",
+  "window cleaning Orem UT",
+  "appliance repair Herriman UT",
+  "gutter installation Riverton UT",
+  "house cleaning American Fork UT",
+  "drywall contractor Kaysville UT",
+  "carpet cleaning Spanish Fork UT",
+  "pressure washing Tooele UT",
 ];
+
+/** Stop looking for leads after this long, leaving time to save inside the 60s route limit. */
+const SEARCH_BUDGET_MS = 45_000;
+const PARALLEL_CANDIDATES = 4;
+
+/** Start after the query that produced the newest lead, so each run covers fresh ground. */
+export function rotateQueries(queries: string[], last: string | null | undefined): string[] {
+  const i = last ? queries.indexOf(last) : -1;
+  return i < 0 ? queries : [...queries.slice(i + 1), ...queries.slice(0, i + 1)];
+}
+
+/** Resolves to `fallback` once the deadline passes. */
+async function beforeDeadline<T>(work: Promise<T>, deadline: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([work, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Known test / seed businesses — never queue from Places Hunter.
@@ -84,25 +117,31 @@ function isBlockedTestBusiness(name: string, placeId?: string | null): boolean {
   return BLOCKED_NAME_PATTERNS.some((re) => re.test(name));
 }
 
-async function loadKnownGooglePlaceIds(): Promise<Set<string>> {
+/** Null when the lookup fails: guessing would overwrite leads already worked. */
+async function loadKnownLeads(): Promise<{ ids: Set<string>; lastQuery: string | null } | null> {
   try {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("outbound_leads")
-      .select("external_id")
+      .select("external_id, maps_query:profile->>maps_query")
       .like("external_id", "google_place:%")
+      .order("created_at", { ascending: false })
       .limit(2000);
-    if (error || !data) return new Set();
+    if (error || !data) return null;
     const ids = new Set<string>();
-    for (const row of data) {
+    let lastQuery: string | null = null;
+    for (const row of data as Array<{ external_id?: unknown; maps_query?: unknown }>) {
       const ext = typeof row.external_id === "string" ? row.external_id : "";
       if (ext.startsWith("google_place:")) {
         ids.add(ext.slice("google_place:".length));
       }
+      if (!lastQuery && typeof row.maps_query === "string" && DEFAULT_QUERIES.includes(row.maps_query)) {
+        lastQuery = row.maps_query;
+      }
     }
-    return ids;
+    return { ids, lastQuery };
   } catch {
-    return new Set();
+    return null;
   }
 }
 
@@ -145,7 +184,8 @@ async function textSearch(key: string, query: string): Promise<Array<{ place_id?
   return data.results || [];
 }
 
-async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
+async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<HunterSyncResult> {
+  const deadline = Date.now() + budgetMs;
   const key = placesKey();
   if (!key) return { ok: false, error: "Missing GOOGLE_PLACES_API_KEY / GOOGLE_MAPS_API_KEY" };
   const target = Math.min(TARGET_MAX, Math.max(TARGET_MIN, Math.floor(maxLeads) || TARGET_MAX));
@@ -166,16 +206,18 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
     };
   }
 
-  const knownPlaceIds = await loadKnownGooglePlaceIds();
+  const known = await loadKnownLeads();
+  if (!known) return { ok: false, error: "Couldn't check which leads are already saved. Try again in a moment." };
+  const knownPlaceIds = known.ids;
 
-  const queries = DEFAULT_QUERIES;
+  const queries = rotateQueries(DEFAULT_QUERIES, known.lastQuery);
   const seen = new Set<string>();
   const candidates: Array<{ placeId: string; query: string }> = [];
   // Wide pool — we skip known + blocked, then SERP-filter down to `target`.
   const poolCap = Math.max(target * 8, 40);
 
   for (const query of queries) {
-    if (candidates.length >= poolCap) break;
+    if (candidates.length >= poolCap || Date.now() >= deadline) break;
     let results: Array<{ place_id?: string; name?: string }>;
     try {
       results = await textSearch(key, query);
@@ -216,30 +258,30 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
   /** Cap Serper spend so the run finishes inside Vercel maxDuration. */
   const maxSerpCandidates = Math.max(target * 4, 16);
   let serpAttempts = 0;
+  let serpError = "";
+  let next = 0;
 
-  for (const c of candidates) {
-    if (ranked.length >= target) break;
-    if (serpAttempts >= maxSerpCandidates) break;
-
+  const evaluate = async (c: { placeId: string; query: string }): Promise<void> => {
     let det: Awaited<ReturnType<typeof fetchPlaceDetails>>;
     try {
       det = await fetchPlaceDetails(c.placeId);
     } catch {
-      continue;
+      return;
     }
-    if (!det || det.business_status === "CLOSED_PERMANENTLY") continue;
+    if (!det || det.business_status === "CLOSED_PERMANENTLY") return;
     const phone = det.formatted_phone_number?.trim();
-    if (!phone) continue;
+    if (!phone) return;
 
     const name = (det.name || "Unknown").trim();
     const placeId = det.place_id || c.placeId;
-    if (isBlockedTestBusiness(name, placeId)) continue;
-    if (knownPlaceIds.has(placeId)) continue;
+    if (isBlockedTestBusiness(name, placeId)) return;
+    if (knownPlaceIds.has(placeId)) return;
 
     let profile = placeDetailsToProfile(det, { maps_query: c.query });
 
-    if (shouldHardSkipStrongPresence(profile, deferredOrganic)) continue;
-    if (!mapsWorthSerpSpend(profile)) continue;
+    if (shouldHardSkipStrongPresence(profile, deferredOrganic)) return;
+    if (!mapsWorthSerpSpend(profile)) return;
+    if (serpAttempts >= maxSerpCandidates || Date.now() >= deadline) return;
 
     serpAttempts++;
     const city = cityHintFromAddressOrQuery(profile.address, c.query);
@@ -251,18 +293,17 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
     });
 
     if (organic.skipped) {
-      return {
-        ok: false,
-        error: `SERP failed mid-run (${organic.reason || "unknown"}). Fix Serper, then re-run.`,
-      };
+      serpError ||= organic.reason || "unknown";
+      return;
     }
 
     profile = { ...profile, organic };
 
-    if (shouldHardSkipStrongPresence(profile, organic)) continue;
+    if (shouldHardSkipStrongPresence(profile, organic)) return;
 
     const breakdown = combineOpportunityScore(profile, organic);
-    if (!shouldKeepWeakProspect(breakdown, organic, profile)) continue;
+    if (!shouldKeepWeakProspect(breakdown, organic, profile)) return;
+    if (knownPlaceIds.has(placeId)) return;
 
     profile = {
       ...profile,
@@ -285,9 +326,21 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
     });
     // Mark so we don't post the same place twice in one run.
     knownPlaceIds.add(placeId);
-  }
+  };
 
-  const winners = rankHunterKeepers(ranked).slice(0, target);
+  const worker = async () => {
+    while (next < candidates.length && ranked.length < target && serpAttempts < maxSerpCandidates && !serpError && Date.now() < deadline) {
+      await evaluate(candidates[next++]!);
+    }
+  };
+  await beforeDeadline(Promise.all(Array.from({ length: PARALLEL_CANDIDATES }, worker)), deadline, []);
+  const outOfTime = Date.now() >= deadline;
+
+  // Keep whatever was found before a failure or the deadline.
+  const winners = rankHunterKeepers([...ranked]).slice(0, target);
+  if (!winners.length && serpError) {
+    return { ok: false, error: `SERP failed mid-run (${serpError}). Fix Serper, then re-run.` };
+  }
 
   let posted = 0;
   let saveError = "";
@@ -333,8 +386,9 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
   if (posted === 0) {
     return {
       ok: false,
-      error:
-        "Found 0 new SERP-proven keepers (skipped known + test businesses). Widen trade/city queries or clear stale queue rows.",
+      error: outOfTime
+        ? "Hunter ran out of time before finding a lead. Try again in a moment."
+        : "Found 0 new SERP-proven keepers (skipped known + test businesses). The search list may be used up and need new trades or cities.",
     };
   }
 
@@ -343,7 +397,7 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
       ok: true,
       mode: "places",
       posted,
-      message: `Posted ${posted} new lead(s) (target ${TARGET_MIN}–${TARGET_MAX}). Pool was thin after skipping known/test businesses — re-run or add cities. Refresh the queue.`,
+      message: `Added ${posted} new lead${posted === 1 ? "" : "s"} to the queue. Run Hunter again for more.`,
     };
   }
 
@@ -351,7 +405,7 @@ async function runPlacesSync(maxLeads: number): Promise<HunterSyncResult> {
     ok: true,
     mode: "places",
     posted,
-    message: `Posted ${posted} new SERP-proven lead(s) (target ${TARGET_MIN}–${TARGET_MAX}). Refresh the queue.`,
+    message: `Added ${posted} new leads to the queue.`,
   };
 }
 
@@ -382,18 +436,18 @@ async function runFixtureSync(): Promise<HunterSyncResult> {
     ok: true,
     mode: "fixtures",
     posted,
-    message: `Synced ${posted} fixture lead(s) (no Places key on this deployment). Refresh the queue.`,
+    message: `Synced ${posted} fixture lead(s) (no Places key on this deployment).`,
   };
 }
 
 /** Prefer live Places weak-presence Leadfinder; fall back to fixtures. */
-export async function runHunterSyncInline(maxLeads = TARGET_MAX): Promise<HunterSyncResult> {
+export async function runHunterSyncInline(maxLeads = TARGET_MAX, budgetMs = SEARCH_BUDGET_MS): Promise<HunterSyncResult> {
   // Stop before spending Places / SERP calls if leads cannot be saved.
   if (!isSupabaseServiceConfigured()) {
     return { ok: false, error: INGEST_MISCONFIGURED_DETAIL };
   }
   if (placesKey()) {
-    return runPlacesSync(maxLeads);
+    return runPlacesSync(maxLeads, budgetMs);
   }
   return runFixtureSync();
 }

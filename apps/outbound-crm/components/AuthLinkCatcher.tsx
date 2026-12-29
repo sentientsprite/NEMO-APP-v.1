@@ -27,8 +27,11 @@ function Catcher() {
     if (code) next.searchParams.set("code", code);
     const tokenHash = searchParams.get("token_hash");
     if (tokenHash && type) {
+      next.pathname = "/auth/callback";
       next.searchParams.set("token_hash", tokenHash);
       next.searchParams.set("type", type);
+      window.location.replace(`${next.pathname}${next.search}`);
+      return;
     }
     router.replace(`${next.pathname}${next.search}${window.location.hash}`);
   }, [pathname, router, searchParams]);

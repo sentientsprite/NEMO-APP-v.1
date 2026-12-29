@@ -3,38 +3,14 @@
  * Supabase, Google Places, or Serper. Run from apps/outbound-crm: npm test
  */
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const Module = require("node:module");
-const path = require("node:path");
 const { beforeEach, test } = require("node:test");
-const ts = require("typescript");
 
-const root = path.resolve(__dirname, "..");
-
-// Load the app's TypeScript in-process with the compiler already installed.
-let session = { user: null, error: null };
-const resolveFilename = Module._resolveFilename;
-Module._resolveFilename = function (request, ...rest) {
-  if (request === "@/lib/supabase/server") return request;
-  const target = request.startsWith("@/") ? path.join(root, request.slice(2)) : request;
-  return resolveFilename.call(this, target, ...rest);
-};
-require.cache["@/lib/supabase/server"] = {
-  id: "@/lib/supabase/server",
-  loaded: true,
-  exports: { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: session.user }, error: session.error }) } }) },
-};
-require.extensions[".ts"] = (mod, filename) => {
-  const { outputText } = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
-    fileName: filename,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  });
-  mod._compile(outputText, filename);
-};
+const { session: current } = require("./load-app.cjs");
+const setSession = (next) => Object.assign(current, next);
 
 const webhook = require("../app/api/webhooks/hunter/route.ts");
 const run = require("../app/api/hunter/run/route.ts");
-const { runHunterSyncInline } = require("../lib/hunter-sync.ts");
+const { runHunterSyncInline, rotateQueries } = require("../lib/hunter-sync.ts");
 const fixtures = require("../scripts/fixtures/test-leads.json");
 
 const DB = "https://mockdb.supabase.test";
@@ -125,7 +101,7 @@ beforeEach(() => {
   leads = [];
   calls = [];
   failWrites = false;
-  session = { user: null, error: null };
+  setSession({ user: null, error: null });
   for (const k of ["GOOGLE_PLACES_API_KEY", "GOOGLE_MAPS_API_KEY", "SERPER_API_KEY", "SERPAPI_API_KEY"]) {
     delete process.env[k];
   }
@@ -235,16 +211,33 @@ test("webhook saves and dedupes outside leads", async () => {
 
 test("/api/hunter/run requires a signed-in user", async () => {
   for (const s of [{ user: null, error: null }, { user: { id: "u1" }, error: new Error("expired") }]) {
-    session = s;
+    setSession(s);
     const res = await runRoute();
     assert.equal(res.status, 401);
     assert.deepEqual(await res.json(), { ok: false, error: "Sign in required." });
   }
   assert.equal(calls.length, 0);
 
-  session = { user: { id: "u1" }, error: null };
+  setSession({ user: { id: "u1" }, error: null });
   const res = await runRoute();
   assert.equal(res.status, 200);
   assert.equal((await res.json()).posted, fixtures.length);
   assert.deepEqual(selfCalls(), []);
+});
+
+test("Hunter rotates searches and keeps leads found before the deadline", async () => {
+  assert.deepEqual(rotateQueries(["a", "b", "c"], "b"), ["c", "a", "b"]);
+  assert.deepEqual(rotateQueries(["a", "b"], null), ["a", "b"]);
+  usePlaces();
+  leads.push({ id: "old", external_id: "google_place:old", maps_query: "electrician West Valley City UT" });
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) =>
+    String(input).includes("place_id=place5") ? new Promise(() => {}) : real(input, init);
+  try {
+    const result = await runHunterSyncInline(5, 300);
+    assert.equal(result.posted, 4, result.error);
+    assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "roofing contractor Sandy UT");
+  } finally {
+    globalThis.fetch = real;
+  }
 });

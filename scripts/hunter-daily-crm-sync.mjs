@@ -95,6 +95,7 @@ function hostnameFromUrl(url) {
 function cityHint(address, mapsQuery) {
   if (address?.trim()) {
     const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
+    if (/^(usa|us|united states)$/i.test(parts[parts.length - 1] || "")) parts.pop();
     if (parts.length >= 2) {
       const city = parts[parts.length - 2];
       if (!/^\d{5}/.test(city) && city.length > 1) return city.replace(/\s+[A-Z]{2}$/, "").trim();

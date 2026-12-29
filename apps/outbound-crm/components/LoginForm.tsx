@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 import { authCallbackUrl, UPDATE_PASSWORD_PATH } from "@/lib/auth-redirect";
 import { createClient } from "@/lib/supabase/client";
@@ -15,7 +15,6 @@ function looksLikeHtmlJsonParseError(message: string): boolean {
 }
 
 export function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,7 +41,7 @@ export function LoginForm() {
         setError(resetErr.message);
         return;
       }
-      setNotice("If that email is the rep account, a reset link is on the way. Open it on this site.");
+      setNotice("If that email is the rep account, a reset link is on the way. Open it in this same browser.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -63,13 +62,16 @@ export function LoginForm() {
           setError(
             "Sign-in is talking to the wrong server (got a web page instead of Supabase). In Vercel, set NEXT_PUBLIC_SUPABASE_URL to Supabase → Settings → API → Project URL (https://….supabase.co only), not your Vercel URL. Redeploy after saving."
           );
+          setPending(false);
           return;
         }
         setError(signErr.message);
+        setPending(false);
         return;
       }
-      router.refresh();
-      router.push("/queue");
+      // A full load makes sure the server sees the new session cookie.
+      window.location.assign("/queue");
+      return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (looksLikeHtmlJsonParseError(msg)) {
@@ -79,9 +81,8 @@ export function LoginForm() {
       } else {
         setError(msg);
       }
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   }
 
   return (
@@ -134,7 +135,7 @@ export function LoginForm() {
         type="button"
         onClick={() => void onForgotPassword()}
         disabled={pending || resetPending}
-        className="w-full text-sm font-medium text-indigo-600 underline disabled:opacity-60"
+        className="min-h-[44px] w-full text-sm font-medium text-indigo-600 underline disabled:opacity-60"
       >
         {resetPending ? "Sending reset link…" : "Forgot password"}
       </button>
