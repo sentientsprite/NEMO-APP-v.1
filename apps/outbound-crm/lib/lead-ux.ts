@@ -1,3 +1,4 @@
+import { hasOnlyGenericTypes } from "@/lib/lead-location";
 import { resolveLeadProfile } from "@/lib/lead-profile";
 import type { OutboundActivity, OutboundLead } from "@/lib/types";
 import { isEmailOnlyLead } from "@/lib/phone";
@@ -122,7 +123,10 @@ export function hunterPitchFromLead(
     if (organic.branded_hit === false) parts.push("branded miss");
   }
 
-  const pk = profile.service_packages ?? [];
+  // Older leads stored a false category fix; hide it when the types are specific.
+  const pk = (profile.service_packages ?? []).filter(
+    (id) => id !== "gbp_category_fix" || hasOnlyGenericTypes(profile.types),
+  );
   if (pk.length) parts.push(pk.slice(0, 2).join(", "));
 
   return parts.length ? parts.join(" · ") : null;

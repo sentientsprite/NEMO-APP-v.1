@@ -3,6 +3,8 @@
  * Primary: Serper (SERPER_API_KEY). Fallback: SerpAPI (SERPAPI_API_KEY).
  * Google Custom Search JSON API is abandoned (closed to new customers).
  */
+import { leadLocation } from "@/lib/lead-location";
+
 export type SerpHit = { link: string; title: string; displayLink?: string };
 
 export type SerpSearchResult = {
@@ -79,27 +81,12 @@ export function hostnameFromUrl(url: string | null | undefined): string | null {
   }
 }
 
-/** Pull a city-ish token from "123 Main St, West Jordan, UT 84081" or a Maps query. */
+/** City from "123 Main St, West Jordan, UT 84081, USA" or a Maps query. */
 export function cityHintFromAddressOrQuery(
   address: string | null | undefined,
   mapsQuery: string | null | undefined,
 ): string {
-  if (address?.trim()) {
-    const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      const city = parts[parts.length - 2]!;
-      if (!/^\d{5}/.test(city) && city.length > 1) return city.replace(/\s+[A-Z]{2}$/, "").trim();
-    }
-  }
-  if (mapsQuery?.trim()) {
-    const m = mapsQuery.match(
-      /\b(?:in\s+)?([A-Za-z][A-Za-z\s]+?)\s+(?:UT|Utah|CA|TX|AZ|NV|CO|ID)\b/i,
-    );
-    if (m?.[1]) return m[1].trim();
-    const tokens = mapsQuery.trim().split(/\s+/);
-    if (tokens.length >= 2) return tokens.slice(-3, -1).join(" ") || tokens[tokens.length - 2]!;
-  }
-  return "Salt Lake City";
+  return leadLocation(address, mapsQuery)?.city ?? "Salt Lake City";
 }
 
 async function serperSearch(query: string, num = 5): Promise<SerpSearchResult> {

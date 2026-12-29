@@ -1,3 +1,5 @@
+import { hasOnlyGenericTypes } from "@/lib/lead-location";
+
 /** Organic / CSE snapshot nested on outbound_leads.profile */
 export interface LeadOrganicProfile {
   skipped?: boolean;
@@ -193,8 +195,7 @@ export function buildPreCallGaps(profile: LeadProfile, lead: { email?: string | 
     });
   }
 
-  const types = (profile.types ?? []).join(" ");
-  if (/\bestablishment\b/i.test(types) && !/\b(plomb|hvac|electr|roof|contractor|seal|landscap|dental)\b/i.test(types)) {
+  if (hasOnlyGenericTypes(profile.types)) {
     gaps.push({
       id: "generic_types",
       severity: "warning",
