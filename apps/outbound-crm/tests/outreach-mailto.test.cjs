@@ -11,6 +11,7 @@ const {
   OUTREACH_BOOKING_URL,
   OUTREACH_FROM_EMAIL,
   OUTREACH_POSTAL_ADDRESS,
+  outreachGmailCompose,
 } = require("../lib/outreach-mailto.ts");
 
 const sample = {
@@ -55,7 +56,11 @@ test("first-touch email uses LocalLeadLab copy and lead fields", () => {
   assert.match(rendered.body, /^Hi Kris,/);
   assert.match(rendered.body, /Pipe Dream Plumbing Co in West Jordan/);
   assert.match(rendered.body, /your homepage title is just "Pipe Dream Plumbing Co"/);
+  assert.match(rendered.body, /How are most new customers finding you right now\?/);
   assert.match(rendered.body, /Archie/);
+  assert.match(rendered.body, /801-659-1117/);
+  assert.doesNotMatch(rendered.body, /435-602-9478/);
+  assert.doesNotMatch(rendered.body, /franchise/i);
   assert.match(rendered.body, /Personal secretary for Raymond King/);
   assert.match(rendered.body, /LocalLeadLab LLC/);
   assert.match(rendered.body, new RegExp(OUTREACH_FROM_EMAIL));
@@ -94,6 +99,18 @@ test("Hunter leads without a person name greet with Hi there", () => {
   assert.match(rendered.body, /^Hi there,/);
   assert.match(rendered.body, /HB HVAC Services Utah in Salt Lake City/);
   assert.doesNotMatch(rendered.body, /One thing stood out/);
+});
+
+test("Gmail compose opens a draft with the prospect address and template", () => {
+  const href = outreachGmailCompose(sample);
+  const url = new URL(href);
+  assert.equal(url.origin, "https://mail.google.com");
+  assert.equal(url.searchParams.get("view"), "cm");
+  assert.equal(url.searchParams.get("to"), sample.email);
+  assert.equal(url.searchParams.get("su"), "Free audit for Pipe Dream Plumbing Co");
+  assert.match(url.searchParams.get("body"), /Hi Kris,/);
+  assert.match(url.searchParams.get("body"), /Archie/);
+  assert.equal(outreachGmailCompose({ name: "Solo Shop", company: null, email: null }), null);
 });
 
 test("missing company, city, and email use fallbacks", () => {

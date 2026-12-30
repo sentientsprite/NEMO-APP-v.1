@@ -112,6 +112,124 @@ export async function recordLeadAction(input: LeadActionInput): Promise<LeadActi
   return { ok: true, message };
 }
 
+async function loadOwnedLead(leadId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authErr,
+  } = await supabase.auth.getUser();
+  if (authErr || !user) return { ok: false as const, error: "Your session expired. Sign in again in another tab, then retry here." };
+  if (!leadId) return { ok: false as const, error: "This lead is missing. Reload the page." };
+
+  const { data: lead, error: fetchErr } = await supabase
+    .from("outbound_leads")
+    .select("id, status, emailed_at, email_draft_opened_at, notes")
+    .eq("id", leadId)
+    .maybeSingle();
+  if (fetchErr) {
+    const { data: fallback, error: fallbackErr } = await supabase
+      .from("outbound_leads")
+      .select("id, status, notes")
+      .eq("id", leadId)
+      .maybeSingle();
+    if (fallbackErr) return { ok: false as const, error: "Couldn't load this lead. Try again." };
+    if (!fallback) return { ok: false as const, error: "This lead no longer exists." };
+    return { ok: true as const, supabase, user, lead: fallback };
+  }
+  if (!lead) return { ok: false as const, error: "This lead no longer exists." };
+  return { ok: true as const, supabase, user, lead };
+}
+
+/** Record that a draft was opened. Does not mark the lead emailed or contacted. */
+export async function recordEmailDraftOpened(leadId: string): Promise<LeadActionResult> {
+  const loaded = await loadOwnedLead(typeof leadId === "string" ? leadId : "");
+  if (!loaded.ok) return fail(loaded.error);
+
+  const { data: existing } = await loaded.supabase
+    .from("outbound_activities")
+    .select("type, note")
+    .eq("lead_id", loaded.lead.id);
+  const alreadyOpened = (existing ?? []).some(
+    (activity) =>
+      activity.type === "email_draft_opened" ||
+      (typeof activity.note === "string" && /(?:^|\n)\s*Draft opened\b/i.test(activity.note)),
+  );
+  if (alreadyOpened || ("email_draft_opened_at" in loaded.lead && loaded.lead.email_draft_opened_at)) {
+    return { ok: true, message: "Draft opened. Email not sent." };
+  }
+
+  const now = new Date().toISOString();
+  const { error: logErr } = await loaded.supabase.from("outbound_activities").insert({
+    lead_id: loaded.lead.id,
+    type: "email_draft_opened",
+    note: "Draft opened for review. Email not sent.",
+    meta: { draft_opened: true },
+    created_by: loaded.user.id,
+  });
+  if (logErr) {
+    console.error("[leads] draft-open activity failed", logErr.code);
+    await loaded.supabase.from("outbound_activities").insert({
+      lead_id: loaded.lead.id,
+      type: "note",
+      note: "Draft opened for review. Email not sent.",
+      meta: { draft_opened: true },
+      created_by: loaded.user.id,
+    });
+  }
+
+  if ("email_draft_opened_at" in loaded.lead) {
+    const { error: upErr } = await loaded.supabase
+      .from("outbound_leads")
+      .update({ email_draft_opened_at: now })
+      .eq("id", loaded.lead.id);
+    if (upErr) console.error("[leads] draft-open timestamp failed", upErr.code);
+  }
+
+  revalidatePath(`/leads/${loaded.lead.id}`);
+  revalidatePath("/queue");
+  return { ok: true, message: "Draft opened. Email not sent." };
+}
+
+/** Mark emailed only after the owner confirms the email was sent. */
+export async function markLeadEmailed(leadId: string): Promise<LeadActionResult> {
+  const loaded = await loadOwnedLead(typeof leadId === "string" ? leadId : "");
+  if (!loaded.ok) return fail(loaded.error);
+
+  const now = new Date().toISOString();
+  if ("emailed_at" in loaded.lead) {
+    const { error: upErr } = await loaded.supabase
+      .from("outbound_leads")
+      .update({ emailed_at: now })
+      .eq("id", loaded.lead.id);
+    if (upErr) console.error("[leads] emailed_at update failed", upErr.code);
+  }
+
+  const { error: logErr } = await loaded.supabase.from("outbound_activities").insert({
+    lead_id: loaded.lead.id,
+    type: "email_sent",
+    note: "Emailed. Marked after the owner confirmed the email was sent.",
+    meta: { emailed: true },
+    created_by: loaded.user.id,
+  });
+  if (logErr) {
+    console.error("[leads] email-sent activity failed", logErr.code);
+    const { error: noteErr } = await loaded.supabase.from("outbound_activities").insert({
+      lead_id: loaded.lead.id,
+      type: "note",
+      note: "Emailed. Marked after the owner confirmed the email was sent.",
+      meta: { emailed: true },
+      created_by: loaded.user.id,
+    });
+    if (noteErr && !("emailed_at" in loaded.lead && loaded.lead.emailed_at)) {
+      return fail("Couldn't mark this lead emailed. Try again.");
+    }
+  }
+
+  revalidatePath(`/leads/${loaded.lead.id}`);
+  revalidatePath("/queue");
+  return { ok: true, message: "Marked emailed." };
+}
+
 export async function signOutAction() {
   const supabase = await createClient();
   // Keep the rep signed in on their other devices.

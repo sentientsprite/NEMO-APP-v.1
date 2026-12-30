@@ -31,6 +31,10 @@ export interface OutboundLead {
   notes: string | null;
   /** Structured Maps/GBP snapshot when Hunter Leadfinder stored one. */
   profile?: Record<string, unknown> | null;
+  /** Set only when the owner marks the lead emailed. Opening a draft does not set this. */
+  emailed_at?: string | null;
+  /** Set when a draft was opened for review. Not a send. */
+  email_draft_opened_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -45,7 +49,9 @@ export interface OutboundActivity {
     | "pre_call_report"
     | "audit_purchased"
     | "call_booked"
-    | "retainer_signed";
+    | "retainer_signed"
+    | "email_draft_opened"
+    | "email_sent";
   note: string | null;
   meta: Record<string, unknown>;
   created_at: string;

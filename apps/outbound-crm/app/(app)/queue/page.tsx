@@ -2,12 +2,13 @@ import { headers } from "next/headers";
 import Link from "next/link";
 
 import { CallButton } from "@/components/CallButton";
+import { DraftEmailButton } from "@/components/DraftEmailButton";
 import { RunHunterWorkflowButton } from "@/components/RunHunterWorkflowButton";
+import { emailOutreachBadgeClass, resolveEmailOutreach } from "@/lib/email-outreach";
 import { leadHref, queueHref, statusLabel } from "@/lib/lead-queue";
 import { auditHintFromLead, hunterPitchFromLead, leadChannel } from "@/lib/lead-ux";
-import { outreachMailto } from "@/lib/outreach-mailto";
 import { createClient } from "@/lib/supabase/server";
-import type { OutboundLead } from "@/lib/types";
+import type { OutboundActivity, OutboundLead } from "@/lib/types";
 import { isLeadStatus, LEAD_STATUSES } from "@/lib/types";
 import { isMobileDevice } from "@/lib/phone";
 
@@ -53,6 +54,16 @@ export default async function QueuePage({ searchParams }: PageProps) {
 
   const rows = (leads ?? []) as OutboundLead[];
   const mobile = isMobileDevice((await headers()).get("user-agent"));
+  const leadIds = rows.map((lead) => lead.id);
+  const { data: activityRows } = leadIds.length
+    ? await supabase.from("outbound_activities").select("lead_id, type, note").in("lead_id", leadIds)
+    : { data: [] };
+  const activitiesByLead = new Map<string, Pick<OutboundActivity, "type" | "note">[]>();
+  for (const activity of (activityRows ?? []) as Pick<OutboundActivity, "lead_id" | "type" | "note">[]) {
+    const list = activitiesByLead.get(activity.lead_id) ?? [];
+    list.push(activity);
+    activitiesByLead.set(activity.lead_id, list);
+  }
 
   const { data: all } = await supabase.from("outbound_leads").select("status").limit(2000);
   const counts = new Map<string, number>();
@@ -138,7 +149,8 @@ export default async function QueuePage({ searchParams }: PageProps) {
             const channel = leadChannel(lead);
             const audit = auditHintFromLead(lead);
             const hunterPitch = hunterPitchFromLead(lead);
-            const mailto = outreachMailto(lead);
+            const outreach = resolveEmailOutreach(lead, activitiesByLead.get(lead.id) ?? []);
+            const isNewProspect = lead.status === "new";
 
             return (
               <li
@@ -166,6 +178,11 @@ export default async function QueuePage({ searchParams }: PageProps) {
                       >
                         {audit.label}
                       </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${emailOutreachBadgeClass(outreach.state)}`}
+                      >
+                        {outreach.label}
+                      </span>
                     </div>
                     <Link href={leadHref(lead.id, status)} className="text-lg font-semibold text-indigo-700">
                       {lead.name}
@@ -188,18 +205,16 @@ export default async function QueuePage({ searchParams }: PageProps) {
                   <div className="flex shrink-0 flex-col gap-2">
                     {channel === "call" ? (
                       <CallButton phone={lead.phone} phoneNormalized={lead.phone_normalized} initialMobile={mobile} compact />
-                    ) : mailto ? (
-                      <a
-                        href={mailto}
-                        className="min-h-[44px] min-w-[44px] rounded-xl bg-violet-700 px-4 py-3 text-center text-sm font-bold text-white"
-                      >
-                        Email
-                      </a>
-                    ) : (
-                      <span className="rounded-xl bg-violet-100 px-4 py-3 text-center text-sm font-semibold text-violet-800">
-                        Email lead
-                      </span>
-                    )}
+                    ) : null}
+                    {isNewProspect || Boolean(lead.email) ? (
+                      <DraftEmailButton
+                        leadId={lead.id}
+                        email={lead.email}
+                        alreadyEmailed={outreach.state === "emailed"}
+                        compact
+                        queue={status}
+                      />
+                    ) : null}
                     <Link
                       href={leadHref(lead.id, status)}
                       className="flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold text-slate-700"
