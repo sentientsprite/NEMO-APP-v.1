@@ -1,7 +1,7 @@
 /**
- * In-deployment Hunter sync: Places discovery of 3–5 established businesses,
- * otherwise upsert fixtures. Saves leads in-process through `ingestLead`,
- * the same validation and save logic `/api/webhooks/hunter` uses.
+ * In-deployment Hunter sync: Places discovery ranked by weak online presence
+ * (worst first), otherwise upsert fixtures. Saves leads in-process through
+ * `ingestLead`, the same validation and save logic `/api/webhooks/hunter` uses.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   cityHintFromAddressOrQuery,
   hostnameFromUrl,
   isOrganicSearchConfigured,
+  mapsSearch,
   organicFootprint,
   probeOrganicSearch,
   serpSearch,
@@ -18,22 +19,29 @@ import {
   type SerpSearchResult,
 } from "@/lib/custom-search";
 import {
-  latestReviewAt,
-  localCategoryQuery,
-  qualifyProspect,
-  screenListing,
-  screenSearchHit,
+  screenWeakPresenceHit,
+  screenWeakPresenceListing,
   searchName,
   searchSaysClosed,
   type SkipReason,
 } from "@/lib/hunter-quality";
+import {
+  cityForListing,
+  keywordsForQuery,
+  rankWeakestFirst,
+  scoreWeakPresence,
+  tradeFromQuery,
+  type MapsPlace,
+  type OrganicItem,
+} from "@/lib/hunter-weak-presence-score";
+import { realWebsite, type WeakSignal } from "@/lib/hunter-site-audit";
 import { INGEST_MISCONFIGURED_DETAIL, ingestLead } from "@/lib/ingest-lead";
 import type { LeadFit, LeadProfile } from "@/lib/lead-profile";
 import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey, type PlaceDetailsResult } from "@/lib/places";
 import { checkWebsite } from "@/lib/site-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseServiceConfigured } from "@/lib/supabase/env";
-import { formatOrganicNotes, formatPackageNotes, type ServicePackageGap } from "@/lib/weak-presence";
+import { formatOrganicNotes, formatPackageNotes, listServicePackageGaps, type ServicePackageGap } from "@/lib/weak-presence";
 
 export type HunterSyncResult =
   | { ok: true; mode: "places" | "fixtures"; posted: number; message: string }
@@ -82,6 +90,7 @@ const MAX_QUERIES = 6;
 const QUERIES_PER_ROUND = 2;
 const MAX_DETAILS = 40;
 const MAX_SEARCH_CHECKS = 20;
+const MAX_RANKING_SEARCHES = 30;
 
 /** Start after the query that produced the newest lead, so each run covers fresh ground. */
 export function rotateQueries(queries: string[], last: string | null | undefined): string[] {
@@ -239,24 +248,84 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     fit: LeadFit;
     organic: OrganicFootprint;
     packages: ServicePackageGap[];
+    weakness: number;
+    reviews: number;
+    signals: WeakSignal[];
   };
 
   const ranked: Ranked[] = [];
-  /** Look at a few extra so the best fits can be chosen. */
+  /** Look at a few extra so the weakest listings can be chosen. */
   const wanted = target + 3;
   let detailsUsed = 0;
   let detailsFailed = 0;
   let detailsError = "";
   let searchChecks = 0;
+  let rankingSearches = 0;
   let serpError = "";
   let lastSearched = queries[0]!;
 
   // Businesses in the same trade and city share one search.
   const searches = new Map<string, Promise<SerpSearchResult>>();
-  const cachedSearch = (q: string, num?: number) => {
-    const k = `${num}:${q.toLowerCase()}`;
+  const cachedSearch = (q: string, num?: number, page = 1) => {
+    const k = `${page}:${num}:${q.toLowerCase()}`;
     let hit = searches.get(k);
-    if (!hit) searches.set(k, (hit = serpSearch(q, num)));
+    if (!hit) searches.set(k, (hit = serpSearch(q, num, page)));
+    return hit;
+  };
+  const mapsCache = new Map<string, Promise<MapsPlace[]>>();
+  const cachedMaps = (q: string) => {
+    const k = q.toLowerCase();
+    let hit = mapsCache.get(k);
+    if (!hit) mapsCache.set(k, (hit = mapsSearch(q)));
+    return hit;
+  };
+
+  type Ranking = {
+    organicKeyword: string;
+    packItems: MapsPlace[] | null;
+    mapsByKeyword: Array<{ keyword: string; items: MapsPlace[] | null }>;
+    organicPages: OrganicItem[][];
+  };
+  const rankingCache = new Map<string, Promise<Ranking>>();
+  const rankingFor = (city: string, query: string) => {
+    const key = `${city}|${tradeFromQuery(query)}`.toLowerCase();
+    let hit = rankingCache.get(key);
+    if (hit) return hit;
+    hit = (async () => {
+      const keywords = keywordsForQuery(query);
+      const organicKeyword = keywords[0];
+      const mapsKeywords = [keywords[1], keywords[2]];
+      const take = () => {
+        if (rankingSearches >= MAX_RANKING_SEARCHES) return false;
+        rankingSearches++;
+        return true;
+      };
+      let packItems: MapsPlace[] | null = null;
+      const mapsByKeyword: Array<{ keyword: string; items: MapsPlace[] | null }> = [];
+      const organicPages: OrganicItem[][] = [];
+      try {
+        if (take()) {
+          const page1 = await cachedSearch(`${organicKeyword} ${city} UT`, 10, 1);
+          packItems = page1.localPack?.length ? page1.localPack : null;
+          organicPages.push(page1.items);
+        }
+        if (take()) {
+          const page2 = await cachedSearch(`${organicKeyword} ${city} UT`, 10, 2);
+          organicPages.push(page2.items);
+        }
+        for (const keyword of mapsKeywords) {
+          if (!take()) {
+            mapsByKeyword.push({ keyword, items: null });
+            continue;
+          }
+          mapsByKeyword.push({ keyword, items: await cachedMaps(`${keyword} ${city} UT`) });
+        }
+      } catch {
+        // Unknown ranking adds no map/organic points. Keep the listing.
+      }
+      return { organicKeyword, packItems, mapsByKeyword, organicPages };
+    })();
+    rankingCache.set(key, hit);
     return hit;
   };
 
@@ -279,35 +348,41 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     if (isBlockedTestBusiness(name, placeId)) return;
     if (knownPlaceIds.has(placeId)) return;
 
-    const listingSkip = screenListing(det, c.query);
+    const listingSkip = screenWeakPresenceListing(det, c.query);
     if (listingSkip) return skip(listingSkip);
 
     const profile = placeDetailsToProfile(det, { maps_query: c.query });
-    const website = profile.website!;
-    const listedHost = hostnameFromUrl(website)!;
-    if (seenHosts.has(listedHost)) return;
-    seenHosts.add(listedHost);
+    const website = realWebsite(profile.website);
+    const listedHost = website ? hostnameFromUrl(website) : null;
+    if (listedHost) {
+      if (seenHosts.has(listedHost)) return;
+      seenHosts.add(listedHost);
+    }
 
-    const site = await checkWebsite(website);
-    if (site.skip) return skip(site.skip);
-    // A site that forwards to another domain ranks under that domain.
-    const searchedSite = site.movedTo ?? website;
-    const host = hostnameFromUrl(searchedSite)!;
-    if (host !== listedHost) {
-      if (seenHosts.has(host)) return;
-      seenHosts.add(host);
+    let searchedSite = website;
+    let host = listedHost;
+    if (website) {
+      const site = await checkWebsite(website);
+      if (site.skip === "chain" || site.skip === "lead_gen" || site.skip === "closed") return skip(site.skip);
+      searchedSite = site.movedTo ?? website;
+      host = hostnameFromUrl(searchedSite);
+      if (host && listedHost && host !== listedHost) {
+        if (seenHosts.has(host)) return;
+        seenHosts.add(host);
+      }
     }
     if (searchChecks >= MAX_SEARCH_CHECKS || serpError || Date.now() >= deadline) return;
 
     searchChecks++;
     const shortName = searchName(name);
+    const city = cityForListing(profile.address, c.query);
     let branded: SerpHit[] = [];
     const organic = await organicFootprint({
       website: searchedSite,
       businessName: shortName,
       city: cityHintFromAddressOrQuery(profile.address, c.query),
-      categoryQuery: localCategoryQuery(c.query, profile.address),
-      search: cachedSearch,
+      categoryQuery: `${keywordsForQuery(c.query)[0]} ${city} UT`,
+      search: (q, num) => cachedSearch(q, num, 1),
       onBrandedResults: (items) => {
         branded = items;
       },
@@ -319,10 +394,29 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     }
     if (searchSaysClosed(branded, shortName, host)) return skip("closed");
 
-    const qualified = qualifyProspect(profile, organic, latestReviewAt(det));
-    if (!qualified) return skip("already_ranking");
+    const ranking = await rankingFor(city, c.query);
+    const scored = await scoreWeakPresence({
+      name,
+      phone,
+      website: searchedSite,
+      address: profile.address,
+      placeId,
+      reviewCount: profile.review_count,
+      rating: profile.rating,
+      city,
+      packItems: ranking.packItems,
+      mapsByKeyword: ranking.mapsByKeyword,
+      organicPages: ranking.organicPages,
+      organicKeyword: ranking.organicKeyword,
+    });
     if (knownPlaceIds.has(placeId)) return;
 
+    const packages = listServicePackageGaps(profile, organic).filter((p) => p.id !== "gbp_category_fix");
+    const reasons = scored.failing_signals.slice(0, 3).map((s) => s.evidence);
+    const fit: LeadFit = {
+      score: scored.weakness_score,
+      reasons: reasons.length ? reasons : ["weak online presence"],
+    };
     ranked.push({
       name,
       phone,
@@ -330,15 +424,20 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       query: c.query,
       profile: {
         ...profile,
+        website: searchedSite,
         organic,
-        hunter_fit: qualified.fit,
-        service_packages: qualified.packages.map((p) => p.id),
+        hunter_fit: fit,
+        weakness_score: scored.weakness_score,
+        weakness_signals: scored.failing_signals,
+        service_packages: packages.map((p) => p.id),
       },
-      fit: qualified.fit,
+      fit,
       organic,
-      packages: qualified.packages,
+      packages,
+      weakness: scored.weakness_score,
+      reviews: profile.review_count ?? 0,
+      signals: scored.failing_signals,
     });
-    // Mark so we don't post the same place twice in one run.
     knownPlaceIds.add(placeId);
   };
 
@@ -363,11 +462,11 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
           if (knownPlaceIds.has(hit.place_id)) continue;
           if (isBlockedTestBusiness(hit.name || "", hit.place_id)) continue;
           seen.add(hit.place_id);
-          const early = screenSearchHit(hit, query);
+          const early = screenWeakPresenceHit(hit, query);
           if (early) skip(early);
           else list.push({ placeId: hit.place_id, query, reviews: hit.user_ratings_total ?? 0 });
         }
-        return list.sort((x, y) => y.reviews - x.reviews);
+        return list.sort((x, y) => x.reviews - y.reviews);
       });
       // Alternate between trades.
       const candidates: Candidate[] = [];
@@ -394,7 +493,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
   const outOfTime = Date.now() >= deadline;
 
   // Keep whatever was found before a failure or the deadline.
-  const winners = [...ranked].sort((x, y) => y.fit.score - x.fit.score).slice(0, target);
+  const winners = rankWeakestFirst(ranked).slice(0, target);
   if (!winners.length && serpError) {
     return { ok: false, error: `SERP failed mid-run (${serpError}). Fix Serper, then re-run.` };
   }
@@ -408,22 +507,23 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
 
   let posted = 0;
   let saveError = "";
-  // The queue shows the newest first, so save the best fit last.
+  // The queue shows the newest first, so save the weakest listing last.
   for (const w of [...winners].reverse()) {
     const website = w.profile.website;
     const mapsUrl = w.profile.maps_url;
     const rating = w.profile.rating;
     const reviews = w.profile.review_count ?? 0;
+    const topFinding = w.signals[0]?.evidence;
 
     const saved = await saveLead({
       name: w.name,
       company: w.name,
       phone: w.phone,
-      // Kept for existing filters and the queue's handling of Hunter notes.
       source: "hunter_weak_presence",
       external_id: `google_place:${w.placeId}`,
       notes: [
-        `Fit: ${w.fit.score}/100 (${w.fit.reasons.join(", ")})`,
+        `Weakness: ${w.weakness}/100 (${w.fit.reasons.join(", ")})`,
+        topFinding ? `Finding: ${topFinding}` : null,
         formatPackageNotes(w.packages),
         `Reviews: ${reviews} · Rating: ${rating ?? "n/a"}`,
         website ? `Website: ${website}` : "Website: no",
@@ -431,7 +531,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
         mapsUrl ? `Maps: ${mapsUrl}` : null,
         `Maps query: ${w.query}`,
         w.profile.address ? `Address: ${w.profile.address}` : null,
-        "Pipeline: outbound-crm established-business Leadfinder",
+        "Pipeline: outbound-crm weak-presence Leadfinder",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -453,7 +553,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       ok: false,
       error: outOfTime
         ? "Hunter ran out of time before finding a lead. Try again in a moment."
-        : "Found 0 new established businesses that fit. The search list may be used up and need new trades or cities.",
+        : "Found 0 new local businesses to rank. The search list may be used up and need new trades or cities.",
     };
   }
 

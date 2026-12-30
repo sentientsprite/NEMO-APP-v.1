@@ -11,6 +11,15 @@ export type SerpSearchResult = {
   totalResults: number;
   items: SerpHit[];
   provider: "serper" | "serpapi";
+  /** Local 3-pack / Maps places when the provider returned them. */
+  localPack?: Array<{
+    title?: string;
+    address?: string;
+    phoneNumber?: string;
+    website?: string;
+    placeId?: string;
+    cid?: string;
+  }>;
 };
 
 export type OrganicFootprint = {
@@ -95,7 +104,7 @@ export function cityHintFromAddressOrQuery(
   return leadLocation(address, mapsQuery)?.city ?? "Salt Lake City";
 }
 
-async function serperSearch(query: string, num = 5): Promise<SerpSearchResult> {
+async function serperSearch(query: string, num = 5, page = 1): Promise<SerpSearchResult> {
   const key = serperKey();
   if (!key) throw new Error("SERPER_API_KEY not set");
 
@@ -105,13 +114,14 @@ async function serperSearch(query: string, num = 5): Promise<SerpSearchResult> {
       "X-API-KEY": key,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ q: query, num: Math.min(10, Math.max(1, num)) }),
+    body: JSON.stringify({ q: query, num: Math.min(10, Math.max(1, num)), page: Math.max(1, page) }),
     signal: AbortSignal.timeout(15_000),
   });
 
   const data = (await res.json()) as {
     message?: string;
     organic?: Array<{ link?: string; title?: string; snippet?: string; position?: number }>;
+    places?: Array<{ title?: string; address?: string; phoneNumber?: string; website?: string; placeId?: string; cid?: string }>;
     searchInformation?: { totalResults?: string | number };
   };
 
@@ -138,10 +148,10 @@ async function serperSearch(query: string, num = 5): Promise<SerpSearchResult> {
   // site: queries sometimes omit totalResults — use organic hit count as a floor.
   if (totalResults <= 0 && items.length > 0) totalResults = items.length;
 
-  return { totalResults, items, provider: "serper" };
+  return { totalResults, items, provider: "serper", localPack: Array.isArray(data.places) ? data.places : [] };
 }
 
-async function serpApiSearch(query: string, num = 5): Promise<SerpSearchResult> {
+async function serpApiSearch(query: string, num = 5, page = 1): Promise<SerpSearchResult> {
   const key = serpApiKey();
   if (!key) throw new Error("SERPAPI_API_KEY not set");
 
@@ -149,6 +159,7 @@ async function serpApiSearch(query: string, num = 5): Promise<SerpSearchResult> 
   u.searchParams.set("engine", "google");
   u.searchParams.set("q", query);
   u.searchParams.set("num", String(Math.min(10, Math.max(1, num))));
+  u.searchParams.set("start", String(Math.max(0, (Math.max(1, page) - 1) * 10)));
   u.searchParams.set("api_key", key);
 
   const res = await fetch(u, { signal: AbortSignal.timeout(20_000) });
@@ -183,9 +194,48 @@ async function serpApiSearch(query: string, num = 5): Promise<SerpSearchResult> 
   return { totalResults, items, provider: "serpapi" };
 }
 
-export async function serpSearch(query: string, num = 5): Promise<SerpSearchResult> {
-  if (serperKey()) return serperSearch(query, num);
-  if (serpApiKey()) return serpApiSearch(query, num);
+export async function serpSearch(query: string, num = 5, page = 1): Promise<SerpSearchResult> {
+  if (serperKey()) return serperSearch(query, num, page);
+  if (serpApiKey()) return serpApiSearch(query, num, page);
+  throw new Error("No SERP key (set SERPER_API_KEY or SERPAPI_API_KEY)");
+}
+
+/** Google Maps top results for a trade + city. Used by weak-presence ranking. */
+export async function mapsSearch(query: string): Promise<NonNullable<SerpSearchResult["localPack"]>> {
+  if (serperKey()) {
+    const res = await fetch("https://google.serper.dev/maps", {
+      method: "POST",
+      headers: { "X-API-KEY": serperKey(), "Content-Type": "application/json" },
+      body: JSON.stringify({ q: query }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const data = (await res.json()) as {
+      message?: string;
+      places?: NonNullable<SerpSearchResult["localPack"]>;
+    };
+    if (!res.ok) throw new Error(`Serper Maps: ${data.message || res.status}`);
+    return Array.isArray(data.places) ? data.places.slice(0, 20) : [];
+  }
+  if (serpApiKey()) {
+    const u = new URL("https://serpapi.com/search.json");
+    u.searchParams.set("engine", "google_maps");
+    u.searchParams.set("q", query);
+    u.searchParams.set("api_key", serpApiKey());
+    const res = await fetch(u, { signal: AbortSignal.timeout(20_000) });
+    const data = (await res.json()) as {
+      error?: string;
+      local_results?: Array<{ title?: string; address?: string; phone?: string; website?: string; place_id?: string; data_cid?: string }>;
+    };
+    if (!res.ok || data.error) throw new Error(`SerpAPI Maps: ${data.error || res.status}`);
+    return (data.local_results ?? []).slice(0, 20).map((row) => ({
+      title: row.title,
+      address: row.address,
+      phoneNumber: row.phone,
+      website: row.website,
+      placeId: row.place_id,
+      cid: row.data_cid,
+    }));
+  }
   throw new Error("No SERP key (set SERPER_API_KEY or SERPAPI_API_KEY)");
 }
 

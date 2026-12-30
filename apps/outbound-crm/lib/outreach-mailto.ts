@@ -89,7 +89,10 @@ function findingFromLead(lead: OutreachLead): string | null {
   const gaps = publicAuditGaps(profile?.instant_audit) ?? publicAuditGaps(profile?.instant_audit_inbound);
   const gap = gaps?.[0];
   const raw = text(gap?.detail) || text(gap?.title);
-  return raw ? clip(raw.replace(/[.]+$/, ""), FINDING_MAX) : null;
+  if (raw) return clip(raw.replace(/[.]+$/, ""), FINDING_MAX);
+
+  const finding = profile?.weakness_signals?.find((s) => text(s.evidence));
+  return finding ? clip(finding.evidence.replace(/[.]+$/, ""), FINDING_MAX) : null;
 }
 
 function ranAuditSentence(business: string, city: string | null): string {
