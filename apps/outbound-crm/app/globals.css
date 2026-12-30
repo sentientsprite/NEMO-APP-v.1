@@ -2,6 +2,138 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+html.dark body {
+  background: #0b1220;
+  color: #e8eef6;
+}
+
+html.dark .bg-white,
+html.dark .bg-white\/80 {
+  background-color: #121a2b;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/40 {
+  background-color: #0f1728;
+}
+
+html.dark .bg-slate-100 {
+  background-color: #1b2538;
+}
+
+html.dark .bg-slate-800,
+html.dark .bg-slate-900 {
+  background-color: #e8eef6;
+  color: #0b1220;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-slate-700 {
+  color: #e8eef6;
+}
+
+html.dark .text-slate-600,
+html.dark .text-slate-500 {
+  color: #b7c3d4;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-300,
+html.dark .border-slate-100,
+html.dark .ring-slate-300 {
+  border-color: #31415c;
+  --tw-ring-color: #31415c;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0f1728;
+  color: #e8eef6;
+  border-color: #31415c;
+}
+
+html.dark .bg-indigo-50,
+html.dark .bg-indigo-50\/80,
+html.dark .bg-indigo-50\/70 {
+  background-color: #172554;
+}
+
+html.dark .text-indigo-950,
+html.dark .text-indigo-900,
+html.dark .text-indigo-900\/80,
+html.dark .text-indigo-800,
+html.dark .text-indigo-700,
+html.dark .text-indigo-600 {
+  color: #c7d2fe;
+}
+
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/40,
+html.dark .bg-emerald-100 {
+  background-color: #064e3b;
+}
+
+html.dark .text-emerald-900,
+html.dark .text-emerald-800 {
+  color: #a7f3d0;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-100 {
+  background-color: #78350f;
+}
+
+html.dark .text-amber-950,
+html.dark .text-amber-900 {
+  color: #fde68a;
+}
+
+html.dark .bg-violet-50,
+html.dark .bg-violet-50\/40,
+html.dark .bg-violet-100 {
+  background-color: #4c1d95;
+}
+
+html.dark .text-violet-900 {
+  color: #ddd6fe;
+}
+
+html.dark .bg-teal-50 {
+  background-color: #134e4a;
+}
+
+html.dark .text-teal-800,
+html.dark .text-teal-900 {
+  color: #99f6e4;
+}
+
+html.dark .bg-rose-50 {
+  background-color: #4c0519;
+}
+
+html.dark .text-rose-800,
+html.dark .text-rose-700 {
+  color: #fecdd3;
+}
+
+html.dark .bg-red-50 {
+  background-color: #450a0a;
+}
+
+html.dark .hover\:bg-slate-50:hover {
+  background-color: #1b2538;
 }

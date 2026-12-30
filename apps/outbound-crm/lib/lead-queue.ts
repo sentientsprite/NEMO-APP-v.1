@@ -33,16 +33,39 @@ export function formatTime(iso: string): string {
   return `${d.toLocaleString("en-US", { timeZone: "America/Denver", dateStyle: "medium", timeStyle: "short" })} MT`;
 }
 
+export type QueueView = "table" | "call";
+
+export function queueView(raw: string | null | undefined): QueueView {
+  return raw === "call" ? "call" : "table";
+}
+
 export function queueStatus(raw: string | null | undefined): LeadStatus {
   return raw && isLeadStatus(raw) ? raw : "new";
 }
 
-export function queueHref(status: string): string {
-  return status === "new" ? "/queue" : `/queue?status=${status}`;
+/** Table shows every lead unless a status filter is set. Call view still defaults to new. */
+export function tableStatusFilter(raw: string | null | undefined): LeadStatus | "all" {
+  return raw && isLeadStatus(raw) ? raw : "all";
 }
 
-export function leadHref(id: string, status: string): string {
-  return status === "new" ? `/leads/${id}` : `/leads/${id}?from=${status}`;
+export function queueHref(status: string, view: QueueView = "table"): string {
+  const params = new URLSearchParams();
+  if (view === "call") {
+    params.set("view", "call");
+    if (status && status !== "new" && isLeadStatus(status)) params.set("status", status);
+  } else if (status && status !== "all" && isLeadStatus(status)) {
+    params.set("status", status);
+  }
+  const q = params.toString();
+  return q ? `/queue?${q}` : "/queue";
+}
+
+export function leadHref(id: string, status: string, view: QueueView = "table"): string {
+  const params = new URLSearchParams();
+  if (view === "call") params.set("view", "call");
+  if (status && status !== "new" && status !== "all" && isLeadStatus(status)) params.set("from", status);
+  const q = params.toString();
+  return q ? `/leads/${id}?${q}` : `/leads/${id}`;
 }
 
 /** Next lead after `current` in queue order (newest first), wrapping to the top. */

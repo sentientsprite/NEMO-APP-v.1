@@ -3,18 +3,20 @@ import { notFound } from "next/navigation";
 
 import { DraftOpenedRecorder } from "@/components/DraftOpenedRecorder";
 import { firstTouchEmail, outreachGmailCompose, outreachMailto } from "@/lib/outreach-mailto";
-import { leadHref, queueHref, queueStatus } from "@/lib/lead-queue";
+import { leadHref, queueHref, queueStatus, queueView } from "@/lib/lead-queue";
 import { createClient } from "@/lib/supabase/server";
 import type { OutboundLead } from "@/lib/types";
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ from?: string }>;
+  searchParams: Promise<{ from?: string; view?: string }>;
 }
 
 export default async function LeadDraftPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const queue = queueStatus((await searchParams).from);
+  const sp = await searchParams;
+  const queue = queueStatus(sp.from);
+  const view = queueView(sp.view);
   const supabase = await createClient();
   const { data: lead, error } = await supabase.from("outbound_leads").select("*").eq("id", id).single();
   if (error || !lead) notFound();
@@ -27,10 +29,10 @@ export default async function LeadDraftPage({ params, searchParams }: PageProps)
   return (
     <div className="space-y-4">
       <nav className="flex items-center justify-between gap-3 text-sm font-medium">
-        <Link href={leadHref(row.id, queue)} className="py-3 text-indigo-600">
+        <Link href={leadHref(row.id, queue, view)} className="py-3 text-indigo-600">
           ← Lead
         </Link>
-        <Link href={queueHref(queue)} className="py-3 text-indigo-600">
+        <Link href={queueHref(view === "call" ? queue : "all", view)} className="py-3 text-indigo-600">
           Queue
         </Link>
       </nav>

@@ -131,12 +131,14 @@ export function LeadWorkflow({
   activities,
   mobile = false,
   queue = "new",
+  queueTab = "table",
   next = null,
 }: {
   lead: OutboundLead;
   activities: OutboundActivity[];
   mobile?: boolean;
   queue?: string;
+  queueTab?: string;
   next?: NextLead | null;
 }) {
   const channel = leadChannel(lead);
@@ -313,6 +315,7 @@ export function LeadWorkflow({
             email={lead.email}
             alreadyEmailed={outreach.state === "emailed"}
             queue={queue}
+            view={queueTab}
           />
         ) : (
           <p className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm text-violet-900">
@@ -322,7 +325,7 @@ export function LeadWorkflow({
       </StepShell>
 
       <StepShell n={step++} title="Notes and outcome" hint="Record what happened, then move on.">
-        <LeadOutcomeForm key={lead.id} leadId={lead.id} status={lead.status} canCall={channel === "call"} queue={queue} next={next} />
+        <LeadOutcomeForm key={lead.id} leadId={lead.id} status={lead.status} canCall={channel === "call"} queue={queue} view={queueTab} next={next} />
       </StepShell>
 
       <section>

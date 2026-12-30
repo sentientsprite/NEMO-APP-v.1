@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { activityLabel, findNextLead, leadHref, queueHref, queueStatus, statusLabel } from "@/lib/lead-queue";
+import { activityLabel, findNextLead, leadHref, queueHref, queueStatus, queueView, statusLabel } from "@/lib/lead-queue";
+import { normalizePhone } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
 import type { LadderEventType, LeadStatus } from "@/lib/types";
 import { isLadderEventType, isLeadStatus } from "@/lib/types";
@@ -24,6 +25,8 @@ export type LeadActionInput = {
   ladder?: string;
   /** After saving, return the link to the next lead in this queue. */
   advanceFrom?: string;
+  /** Queue tab to return to after the last lead. */
+  advanceView?: string;
 };
 
 const fail = (error: string): LeadActionResult => ({ ok: false, error });
@@ -106,10 +109,202 @@ export async function recordLeadAction(input: LeadActionInput): Promise<LeadActi
 
   if (typeof input.advanceFrom === "string") {
     const queue = queueStatus(input.advanceFrom);
+    const view = queueView(input.advanceView);
     const next = await findNextLead(supabase, lead, queue);
-    return { ok: true, message, nextHref: next ? leadHref(next.id, queue) : queueHref(queue) };
+    return {
+      ok: true,
+      message,
+      nextHref: next ? leadHref(next.id, queue, view) : queueHref(view === "call" ? queue : "all", view),
+    };
   }
   return { ok: true, message };
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_BULK = 200;
+
+function parseIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((id): id is string => typeof id === "string" && id.trim().length > 0).map((id) => id.trim()))].slice(
+    0,
+    MAX_BULK,
+  );
+}
+
+async function requireUser() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authErr,
+  } = await supabase.auth.getUser();
+  if (authErr || !user) return { ok: false as const, error: "Your session expired. Sign in again in another tab, then retry here." };
+  return { ok: true as const, supabase, user };
+}
+
+function refreshLeads(ids: string[]) {
+  revalidatePath("/queue");
+  for (const id of ids) revalidatePath(`/leads/${id}`);
+}
+
+export type LeadEditInput = {
+  leadId: string;
+  name?: string;
+  company?: string;
+  phone?: string;
+  email?: string;
+  source?: string;
+  status?: string;
+  followUpDue?: string | null;
+  notes?: string | null;
+};
+
+/** Edit one lead from the table. */
+export async function updateLeadDetails(input: LeadEditInput): Promise<LeadActionResult> {
+  const auth = await requireUser();
+  if (!auth.ok) return fail(auth.error);
+  const leadId = typeof input?.leadId === "string" ? input.leadId.trim() : "";
+  if (!leadId) return fail("This lead is missing. Reload the page.");
+
+  const patch: Record<string, unknown> = {};
+  if (typeof input.name === "string") {
+    const name = input.name.trim();
+    if (!name) return fail("Name cannot be empty.");
+    patch.name = name.slice(0, 200);
+  }
+  if (typeof input.company === "string") patch.company = input.company.trim().slice(0, 200) || null;
+  if (typeof input.email === "string") patch.email = input.email.trim().slice(0, 200) || null;
+  if (typeof input.source === "string") patch.source = input.source.trim().slice(0, 120) || null;
+  if (typeof input.phone === "string") {
+    const phone = input.phone.trim();
+    if (!phone) return fail("Phone cannot be empty.");
+    patch.phone = phone.slice(0, 40);
+    patch.phone_normalized = normalizePhone(phone) || phone;
+  }
+  if (typeof input.status === "string") {
+    if (!isLeadStatus(input.status)) return fail("That status isn't recognized.");
+    patch.status = input.status;
+  }
+  if (input.followUpDue === null || input.followUpDue === "") patch.follow_up_due = null;
+  else if (typeof input.followUpDue === "string") {
+    if (!DATE_RE.test(input.followUpDue)) return fail("Use a follow-up date like 2026-12-31.");
+    patch.follow_up_due = input.followUpDue;
+  }
+  if (input.notes === null) patch.notes = null;
+  else if (typeof input.notes === "string") patch.notes = input.notes.slice(0, 5000) || null;
+
+  if (!Object.keys(patch).length) return fail("Nothing to save.");
+
+  const { data: existing, error: fetchErr } = await auth.supabase.from("outbound_leads").select("id, status").eq("id", leadId).maybeSingle();
+  if (fetchErr) return fail("Couldn't load this lead. Try again.");
+  if (!existing) return fail("This lead no longer exists.");
+
+  const { data: updated, error: upErr } = await auth.supabase.from("outbound_leads").update(patch).eq("id", leadId).select("id");
+  if (upErr || !updated?.length) {
+    if (upErr) console.error("[leads] detail update failed", upErr.code);
+    return fail("Couldn't save those changes. Try again.");
+  }
+
+  if (typeof patch.status === "string" && patch.status !== existing.status) {
+    await auth.supabase.from("outbound_activities").insert({
+      lead_id: leadId,
+      type: "status_change",
+      note: null,
+      meta: { from: existing.status, to: patch.status, via: "table_edit" },
+      created_by: auth.user.id,
+    });
+  }
+
+  refreshLeads([leadId]);
+  return { ok: true, message: "Lead saved." };
+}
+
+export type BulkLeadEditInput = {
+  ids: string[];
+  status?: string;
+  followUpDue?: string | null;
+  notes?: string;
+};
+
+/** Bulk edit status, follow-up date, and notes. Notes are appended so existing notes stay. */
+export async function bulkUpdateLeads(input: BulkLeadEditInput): Promise<LeadActionResult> {
+  const auth = await requireUser();
+  if (!auth.ok) return fail(auth.error);
+  const ids = parseIds(input?.ids);
+  if (!ids.length) return fail("Select at least one lead.");
+
+  const status = typeof input.status === "string" && input.status ? input.status : "";
+  if (status && !isLeadStatus(status)) return fail("That status isn't recognized.");
+  const followRaw = input.followUpDue;
+  const hasFollow = followRaw === null || followRaw === "" || typeof followRaw === "string";
+  if (typeof followRaw === "string" && followRaw && !DATE_RE.test(followRaw)) {
+    return fail("Use a follow-up date like 2026-12-31.");
+  }
+  const note = typeof input.notes === "string" ? input.notes.trim().slice(0, 5000) : "";
+  if (!status && !hasFollow && !note) return fail("Choose a status, follow-up date, or note.");
+
+  const { data: rows, error: fetchErr } = await auth.supabase.from("outbound_leads").select("id, status, notes").in("id", ids);
+  if (fetchErr) return fail("Couldn't load those leads. Try again.");
+  const found = (rows ?? []) as { id: string; status: string; notes: string | null }[];
+  if (!found.length) return fail("Those leads no longer exist.");
+
+  for (const row of found) {
+    const patch: Record<string, unknown> = {};
+    if (status) patch.status = status;
+    if (hasFollow) patch.follow_up_due = followRaw ? followRaw : null;
+    if (note) {
+      const prev = (row.notes ?? "").trim();
+      patch.notes = prev ? `${prev}\n${note}` : note;
+    }
+    const { error: upErr } = await auth.supabase.from("outbound_leads").update(patch).eq("id", row.id);
+    if (upErr) {
+      console.error("[leads] bulk update failed", upErr.code);
+      return fail("Couldn't update every selected lead. Reload and try again.");
+    }
+    if (status && status !== row.status) {
+      await auth.supabase.from("outbound_activities").insert({
+        lead_id: row.id,
+        type: "status_change",
+        note: null,
+        meta: { from: row.status, to: status, via: "bulk_edit" },
+        created_by: auth.user.id,
+      });
+    }
+    if (note) {
+      await auth.supabase.from("outbound_activities").insert({
+        lead_id: row.id,
+        type: "note",
+        note,
+        meta: { via: "bulk_edit" },
+        created_by: auth.user.id,
+      });
+    }
+  }
+
+  refreshLeads(found.map((r) => r.id));
+  return { ok: true, message: `Updated ${found.length} lead${found.length === 1 ? "" : "s"}.` };
+}
+
+/** Permanently delete leads after the owner confirms. Activity rows cascade. */
+export async function deleteLeads(idsInput: string[], confirmed: boolean): Promise<LeadActionResult> {
+  const auth = await requireUser();
+  if (!auth.ok) return fail(auth.error);
+  if (!confirmed) return fail("Confirm the delete before removing leads.");
+  const ids = parseIds(idsInput);
+  if (!ids.length) return fail("Select at least one lead.");
+
+  const { data: existing, error: fetchErr } = await auth.supabase.from("outbound_leads").select("id").in("id", ids);
+  if (fetchErr) return fail("Couldn't load those leads. Try again.");
+  const found = ((existing ?? []) as { id: string }[]).map((r) => r.id);
+  if (!found.length) return fail("Those leads no longer exist.");
+
+  const { error: delErr } = await auth.supabase.from("outbound_leads").delete().in("id", found);
+  if (delErr) {
+    console.error("[leads] delete failed", delErr.code);
+    return fail("Couldn't delete those leads. Try again.");
+  }
+
+  refreshLeads(found);
+  return { ok: true, message: `Deleted ${found.length} lead${found.length === 1 ? "" : "s"}.` };
 }
 
 async function loadOwnedLead(leadId: string) {

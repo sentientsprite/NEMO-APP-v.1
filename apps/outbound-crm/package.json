@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.cjs",
     "seed:test-leads": "node scripts/post-test-leads.mjs",
-    "ensure-rep-user": "node scripts/ensure-rep-user.mjs"
+    "ensure-rep-user": "node scripts/ensure-rep-user.mjs",
+    "fixture:server": "node scripts/local-fixture-server.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",
