@@ -19,6 +19,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
   audit_purchased: "Audit purchased",
   call_booked: "Call booked",
   retainer_signed: "Retainer signed",
+  email_draft_opened: "Draft opened",
+  email_sent: "Emailed",
 };
 
 export function activityLabel(t: string): string {

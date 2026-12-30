@@ -1,13 +1,14 @@
 import { AuditResults, AuditTalkingPoints, CallOpener } from "@/components/AuditResults";
 import { CallButton } from "@/components/CallButton";
+import { DraftEmailButton } from "@/components/DraftEmailButton";
 import { LeadGbpPanel } from "@/components/LeadGbpPanel";
 import { LeadOutcomeForm } from "@/components/LeadOutcomeForm";
 import { RunAuditButton } from "@/components/RunAuditButton";
 import { hostOf, publicAuditGaps, readAuditView, safeUrl } from "@/lib/audit-report";
+import { emailOutreachBadgeClass, resolveEmailOutreach } from "@/lib/email-outreach";
 import { activityLabel, formatTime, statusLabel, type NextLead } from "@/lib/lead-queue";
 import { resolveLeadProfile, type PreCallGap } from "@/lib/lead-profile";
 import { leadChannel, resolveAuditStatus, type AuditStatus } from "@/lib/lead-ux";
-import { outreachMailto } from "@/lib/outreach-mailto";
 import type { OutboundActivity, OutboundLead } from "@/lib/types";
 
 function StepShell({
@@ -143,7 +144,7 @@ export function LeadWorkflow({
   const profile = resolveLeadProfile(lead);
   const view = readAuditView(profile?.crm_audit);
   const visitorGaps = view ? null : publicAuditGaps(profile?.instant_audit);
-  const mailto = outreachMailto(lead);
+  const outreach = resolveEmailOutreach(lead, activities);
   const latestReport = activities.find((a) => a.type === "pre_call_report");
   const gaps = gapsFromCallTrackActivity(latestReport);
 
@@ -161,6 +162,9 @@ export function LeadWorkflow({
           <AuditBadge audit={audit} />
           <span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-medium text-slate-700">
             {statusLabel(lead.status)}
+          </span>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${emailOutreachBadgeClass(outreach.state)}`}>
+            {outreach.label}
           </span>
           {lead.source ? (
             <span className="rounded-full bg-white/80 px-2.5 py-1 font-mono text-xs text-slate-500">
@@ -294,22 +298,25 @@ export function LeadWorkflow({
         n={step++}
         title={channel === "email" ? "Email" : "Email if no answer"}
         hint={
-          channel === "email"
-            ? "This is an email-first lead — no dialable phone."
-            : "If they don’t pick up, send a short follow-up."
+          outreach.state === "emailed"
+            ? "This lead already has a stored emailed record."
+            : channel === "email"
+              ? "This is an email-first lead — no dialable phone. Draft the email, then review and send it yourself."
+              : "If they don’t pick up, draft a short follow-up. Opening the draft does not send it."
         }
         accent="violet"
       >
-        {mailto ? (
-          <a
-            href={mailto}
-            className="inline-flex min-h-[48px] w-full items-center justify-center break-all rounded-xl bg-violet-700 text-center px-6 py-3 text-base font-bold text-white sm:w-auto"
-          >
-            Email {lead.email}
-          </a>
+        <p className="mb-3 text-sm font-semibold text-slate-800">{outreach.label}</p>
+        {lead.status === "new" || lead.email ? (
+          <DraftEmailButton
+            leadId={lead.id}
+            email={lead.email}
+            alreadyEmailed={outreach.state === "emailed"}
+            queue={queue}
+          />
         ) : (
           <p className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm text-violet-900">
-            No email on this lead — ask for decision-maker email on the call, then add a note.
+            This lead has no email address, so a draft can&apos;t be opened.
           </p>
         )}
       </StepShell>

@@ -125,6 +125,8 @@ function buildBody(opts: {
     "",
     `I'm Archie, personal secretary for Raymond King at LocalLeadLab in Salt Lake. ${ranAuditSentence(opts.business, opts.city)}${stoodOut}`,
     "",
+    "How are most new customers finding you right now?",
+    "",
     "The audit is one page with the top fixes. Want me to send it over?",
     "",
     signatureBlock(),
@@ -157,6 +159,20 @@ function encodeMailto(email: FirstTouchEmail): string {
     `&subject=${encodeURIComponent(email.subject)}` +
     `&body=${encodeURIComponent(email.body)}`
   );
+}
+
+/** Gmail compose URL so the owner lands in a draft they can review and send. */
+export function outreachGmailCompose(lead: OutreachLead): string | null {
+  const rendered = firstTouchEmail(lead);
+  if (!rendered) return null;
+  const params = new URLSearchParams({
+    view: "cm",
+    fs: "1",
+    to: rendered.to,
+    su: rendered.subject,
+    body: rendered.body,
+  });
+  return `https://mail.google.com/mail/?${params.toString()}`;
 }
 
 /**
