@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { signOutAction } from "@/app/actions/leads";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -25,13 +26,16 @@ export default async function AppShellLayout({ children }: { children: ReactNode
             Queue
           </Link>
         </nav>
-        <form action={signOutAction}>
-          <button type="submit" className="py-2 text-sm text-slate-600 underline">
-            Sign out
-          </button>
-        </form>
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          <form action={signOutAction}>
+            <button type="submit" className="py-2 text-sm text-slate-600 underline">
+              Sign out
+            </button>
+          </form>
+        </div>
       </header>
-      <div className="mx-auto w-full max-w-xl flex-1 px-4 py-6 sm:max-w-2xl lg:max-w-3xl">{children}</div>
+      <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</div>
     </div>
   );
 }

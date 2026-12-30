@@ -170,7 +170,7 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | Lead fields | name, company, phone, email, source, status, priority, notes, assigned_to, timestamps |
 | Status enum | `new`, `contacted`, `no_answer`, `follow_up`, `qualified`, `meeting_booked`, `closed_won`, `closed_lost` |
 | Activity log | `call_attempt`, `note`, `status_change` — append-only |
-| Queue | Default: latest **new** leads (limit 25); status tabs with counts; filters: status, source, search, limit |
+| Queue | Default **Table** lists every lead with status, email status, call status, name, company, phone, email, source, and follow-up. Checkboxes, a bulk action bar, and row Edit/Delete cover one lead or a group. Bulk edit sets status, follow-up date, and notes. Delete asks for confirmation and removes the lead for good. **Calls** keeps the previous card queue. Light/dark mode is a header toggle and is remembered. |
 | Lead detail | **Call** uses `tel:` on phones and opens Google Voice on desktop, with a copy-number button. **Draft email** opens a Gmail or mail-app draft for review; it does not send. Queue and detail show **Emailed** only from stored evidence (`emailed_at`, an `email_sent` activity, or a note that starts with `Emailed`). Opening a draft marks **Draft opened**, not emailed. One note box is saved with the chosen outcome, which then opens the next lead. Apply `supabase/migrations/20261230180000_outbound_email_outreach.sql` so draft-open and emailed timestamps can be stored. |
 | Run Hunter | Keeps active, established independent businesses (rules in `lib/hunter-quality.ts`). Rotates through the search list, stops searching after 45s, and saves what it found. |
 | Run Audit | Refreshes Places and search data, calls `POST https://local-lead-lab.com/api/internal/audit` with an HMAC token derived from `HUNTER_WEBHOOK_SECRET`, and stores the report at `profile.instant_audit` and talking points at `profile.crm_audit`. Waits up to 70s. |
@@ -195,3 +195,4 @@ Full webhook contract + dedupe rules: **`README.md`** (this folder). **Daily aut
 | `npm run start` | Production server |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Hunter, audit, and lead flow tests with mocked network |
+| `npm run fixture:server` | Local-only mock database for browser checks. Does not touch live leads. |

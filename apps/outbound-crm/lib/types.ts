@@ -29,6 +29,8 @@ export interface OutboundLead {
   priority: number | null;
   assigned_to: string | null;
   notes: string | null;
+  /** Calendar date for the next follow-up. America/Denver. */
+  follow_up_due?: string | null;
   /** Structured Maps/GBP snapshot when Hunter Leadfinder stored one. */
   profile?: Record<string, unknown> | null;
   /** Set only when the owner marks the lead emailed. Opening a draft does not set this. */

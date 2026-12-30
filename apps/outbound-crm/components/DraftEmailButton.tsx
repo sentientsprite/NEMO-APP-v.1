@@ -12,14 +12,19 @@ type Props = {
   alreadyEmailed: boolean;
   compact?: boolean;
   queue?: string;
+  view?: string;
 };
 
-export function DraftEmailButton({ leadId, email, alreadyEmailed, compact = false, queue = "new" }: Props) {
+export function DraftEmailButton({ leadId, email, alreadyEmailed, compact = false, queue = "new", view }: Props) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const hasEmail = Boolean(email?.trim());
-  const draftHref = queue === "new" ? `/leads/${leadId}/draft` : `/leads/${leadId}/draft?from=${queue}`;
+  const params = new URLSearchParams();
+  if (queue !== "new") params.set("from", queue);
+  if (view === "call") params.set("view", "call");
+  const draftQuery = params.toString();
+  const draftHref = draftQuery ? `/leads/${leadId}/draft?${draftQuery}` : `/leads/${leadId}/draft`;
 
   function markEmailed() {
     setMessage(null);

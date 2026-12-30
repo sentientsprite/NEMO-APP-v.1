@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
 import { recordLeadAction, type LeadActionInput } from "@/app/actions/leads";
-import { activityLabel, leadHref, queueHref, statusLabel, type NextLead } from "@/lib/lead-queue";
+import { activityLabel, leadHref, queueHref, queueView, statusLabel, type NextLead } from "@/lib/lead-queue";
 import { LADDER_EVENT_TYPES, LEAD_STATUSES } from "@/lib/types";
 
 type Props = {
@@ -13,12 +13,13 @@ type Props = {
   status: string;
   canCall: boolean;
   queue: string;
+  view?: string;
   next: NextLead | null;
 };
 
 const chip = "min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50";
 
-export function LeadOutcomeForm({ leadId, status, canCall, queue, next }: Props) {
+export function LeadOutcomeForm({ leadId, status, canCall, queue, view, next }: Props) {
   const router = useRouter();
   const draftKey = `lead-note:${leadId}`;
   const [note, setNote] = useState("");
@@ -54,7 +55,7 @@ export function LeadOutcomeForm({ leadId, status, canCall, queue, next }: Props)
           ...action,
           leadId,
           note: voicemail ? "Left voicemail" : typed,
-          ...(moves && advance ? { advanceFrom: queue } : {}),
+          ...(moves && advance ? { advanceFrom: queue, advanceView: view } : {}),
         });
         if (!voicemail && (res.ok || res.noteSaved)) changeNote("");
         if (!res.ok) {
@@ -139,7 +140,7 @@ export function LeadOutcomeForm({ leadId, status, canCall, queue, next }: Props)
       </div>
 
       <Link
-        href={next ? leadHref(next.id, queue) : queueHref(queue)}
+        href={next ? leadHref(next.id, queue, queueView(view)) : queueHref(queueView(view) === "call" ? queue : "all", queueView(view))}
         className="flex min-h-[48px] items-center justify-center rounded-xl bg-slate-900 px-4 py-3 text-center text-sm font-semibold text-white"
       >
         {next ? `Next lead: ${next.name} (${next.remaining} left) →` : "No more leads in this list. Back to queue"}
