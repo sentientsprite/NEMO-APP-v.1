@@ -2,7 +2,7 @@
 
 Leads from outside senders land via `POST /api/webhooks/hunter`. The inline **Run Hunter now** button saves them in-process through the same [`lib/ingest-lead.ts`](../lib/ingest-lead.ts) logic.
 
-**ICP (current):** active, established, independent home-service businesses that still have a search gap worth pitching. LSA detection is out of scope for now.
+**ICP (current):** local home-service businesses with weak online presence, ranked worst first. LSA detection is out of scope for now.
 
 ---
 
@@ -39,33 +39,32 @@ If **`nemo-app-v-1`** was mistakenly wired to **`apps/outbound-crm`**, switch th
 
 ---
 
-## Leadfinder for established businesses
+## Leadfinder for weak online presence
 
 ### Inline button (`Run Hunter now` on `/queue`)
 
-Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](../lib/hunter-sync.ts). The rules and thresholds are in [`lib/hunter-quality.ts`](../lib/hunter-quality.ts), and the homepage check is in [`lib/site-check.ts`](../lib/site-check.ts).
+Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](../lib/hunter-sync.ts). Weak-presence scoring is in [`lib/hunter-weak-presence-score.ts`](../lib/hunter-weak-presence-score.ts) and [`lib/hunter-site-audit.ts`](../lib/hunter-site-audit.ts). Chain, closed, and lead-gen screens stay in [`lib/hunter-quality.ts`](../lib/hunter-quality.ts). The homepage check is in [`lib/site-check.ts`](../lib/site-check.ts).
 
-1. Places Text Search over higher-ticket trades, screening every result before paying for details
+1. Places Text Search over higher-ticket trades, dropping closed, chain, and lead-gen hits before details
 2. Place Details, including the newest reviews
-3. A quick look at the business's homepage
-4. **Required SERP** (Serper): `site:`, name + city, and the trade in the business's own city
-5. Keep businesses whose own website is missing from page one for the trade or for their name
-6. Save the best fits in-process, with the score and reasons in `profile.hunter_fit`
+3. A quick look at the business's homepage when it has one
+4. **Required SERP** (Serper): branded search, then trade + city map pack, Maps, and organic pages 1–2
+5. Score each listing 0–100, where a higher score means weaker online presence
+6. Save the weakest listings in-process, with the score and findings in `profile.weakness_score` and `profile.weakness_signals`
 
-Hunter skips a listing when:
+Score categories match the DANIEL Hunter weak-presence mode: map pack, organic visibility, no website, NAP, sitemap, website infrastructure, and reviews. No website is a lead, not a skip.
+
+Hunter still skips a listing when:
 
 | Reason | Rule |
 |--------|------|
 | Closed | Google marks it closed, or a search result or its homepage says it closed or was acquired |
-| Dormant | Fewer than 3 photos, or no review in the past year |
-| Too small or too large | Fewer than 40 or more than 1,000 reviews, or a rating under 4.0 |
-| No working website | No site on the listing, only a social or directory page, or a missing or parked domain |
 | Chain | A known national chain or franchise, or franchise wording on the homepage |
 | Lead generation | A name that is only a city and a trade, a toll-free number, or a referral disclaimer on the homepage |
 
-Review count and trade stand in for ability to pay; Hunter has no revenue data. The rules will sometimes drop a real business, such as one named after its city. A homepage that times out or blocks the check still passes.
+Thin reviews, low ratings, missing websites, and businesses already ranking still stay in the pool so the weakest listings can rank first. The rules will sometimes keep a real business that the old established-business screens dropped. A homepage that times out or blocks the check still passes.
 
-One run normally covers up to 6 searches, 40 detail lookups, and 20 search checks. If it has found nothing, it continues through the rest of the list within those lookup limits.
+One run normally covers up to 6 Places searches, 40 detail lookups, 20 search checks, and 30 ranking searches. If it has found nothing, it continues through the rest of the list within those lookup limits. Ranking searches are reused for every business in the same city and trade.
 
 **Vercel env (outbound-crm):**
 
@@ -139,7 +138,7 @@ Webhook fields: **`README.md`** (Hunter webhook section). Prefer posting `profil
 ## Operational checks
 
 - Queue **`status=new`** shows new rows. Inline runs keep the source **`hunter_weak_presence`** for compatibility; the legacy script uses **`hunter_weak_presence_daily`**.
-- Expect 40–1,000 reviews, 4.0★ or better, a working website, and a search gap. Leads added under the old rules are left as they are.
+- Expect a weakness score in notes (`Weakness: N/100`) and the weakest new leads at the top of a fresh run. Leads added under the old rules are left as they are.
 - **`503` / `401`** → wrong Vercel env or bearer secret.
 - **`Missing GOOGLE_PLACES_API_KEY`** on **Hunter daily** workflow → expected until billing; use **fixture** workflow instead.
 - CSE / SERP errors → see SERP troubleshooting above.

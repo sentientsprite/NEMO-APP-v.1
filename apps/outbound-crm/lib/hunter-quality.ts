@@ -139,6 +139,20 @@ export function screenSearchHit(hit: PlaceDetailsResult, query: string): SkipRea
   return null;
 }
 
+/**
+ * Weak-presence Hunter keeps thin listings. Closed, chain, and lead-gen
+ * rows are still dropped before a details lookup.
+ */
+export function screenWeakPresenceHit(hit: PlaceDetailsResult, query: string): SkipReason | null {
+  const name = hit.name ?? "";
+  if (hit.business_status && hit.business_status !== "OPERATIONAL") return "closed";
+  if (CLOSED_NAME.test(name)) return "closed";
+  if (isChain(name, hit.website)) return "chain";
+  const cities = [leadLocation(hit.formatted_address, query)?.city, locationFromQuery(query)?.city];
+  if (LEAD_GEN_NAME.test(name) || isGenericListingName(name, cities)) return "lead_gen";
+  return null;
+}
+
 export function latestReviewAt(det: PlaceDetailsResult): Date | null {
   const times = (det.reviews ?? []).map((r) => r.time).filter((t): t is number => typeof t === "number" && t > 0);
   return times.length ? new Date(Math.max(...times) * 1000) : null;
@@ -153,6 +167,14 @@ export function screenListing(det: PlaceDetailsResult, query: string, now = Date
   if ((det.photos?.length ?? 0) < MIN_PHOTOS) return "dormant";
   const latest = latestReviewAt(det);
   if (latest && now - latest.getTime() > MAX_REVIEW_AGE_DAYS * DAY_MS) return "dormant";
+  return null;
+}
+
+/** Live Hunter path: keep no-website, thin-review, and low-rating listings. */
+export function screenWeakPresenceListing(det: PlaceDetailsResult, query: string): SkipReason | null {
+  const early = screenWeakPresenceHit(det, query);
+  if (early) return early;
+  if (isTollFree(det.formatted_phone_number ?? "")) return "lead_gen";
   return null;
 }
 

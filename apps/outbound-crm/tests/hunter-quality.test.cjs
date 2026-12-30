@@ -44,6 +44,15 @@ test("listings are screened for activity, size, and independence", () => {
   for (const [extra, want] of cases) assert.equal(q.screenListing(listing(extra), QUERY, NOW), want, JSON.stringify(extra));
 });
 
+test("weak-presence screening keeps thin listings and still drops chains", () => {
+  assert.equal(q.screenWeakPresenceHit(listing({ user_ratings_total: 12 }), QUERY), null);
+  assert.equal(q.screenWeakPresenceListing(listing({ website: undefined }), QUERY), null);
+  assert.equal(q.screenWeakPresenceListing(listing({ rating: 3.6 }), QUERY), null);
+  assert.equal(q.screenWeakPresenceHit(listing({ business_status: "CLOSED_PERMANENTLY" }), QUERY), "closed");
+  assert.equal(q.screenWeakPresenceHit(listing({ name: "Mr. Rooter Plumbing of Sandy" }), QUERY), "chain");
+  assert.equal(q.screenWeakPresenceListing(listing({ formatted_phone_number: "(877) 555-0100" }), QUERY), "lead_gen");
+});
+
 test("only closure notices about this business count", () => {
   const says = (title, snippet, link = "https://www.yelp.com/biz/x") =>
     q.searchSaysClosed([{ title, snippet, link }], "Quillfeather Roofing", "quillfeather.example");

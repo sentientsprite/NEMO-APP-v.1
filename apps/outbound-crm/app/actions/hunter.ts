@@ -15,7 +15,7 @@ const DISPATCH_TIMEOUT_MS = 18_000;
  * Order:
  * 1. Optional Make/n8n: `HUNTER_DISPATCH_WEBHOOK_URL`
  * 2. Optional GitHub Actions: `HUNTER_GITHUB_DISPATCH_TOKEN`
- * 3. **Inline (default):** Places Leadfinder for established businesses (needs
+ * 3. **Inline (default):** Places Leadfinder ranked by weak online presence (needs
  *    `SERPER_API_KEY`) when a Places key is set; otherwise upsert fixtures.
  */
 export async function dispatchHunterLeadWorkflowAction(): Promise<HunterDispatchResult> {

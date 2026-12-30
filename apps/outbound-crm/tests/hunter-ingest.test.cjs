@@ -90,7 +90,8 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.hostname === "maps.googleapis.com") return mockPlaces(url);
   if (url.hostname === "google.serper.dev") {
     const { q } = JSON.parse(init.body);
-    return json({ organic: serp(q), searchInformation: { totalResults: 50 } });
+    if (url.pathname.endsWith("/maps")) return json({ places: [] });
+    return json({ organic: serp(q), places: [], searchInformation: { totalResults: 50 } });
   }
   if (url.hostname.endsWith(".example")) {
     return sites[url.hostname]?.() ?? new Response("<h1>Family owned heating</h1><a href='tel:8015550100'>Call</a>");
@@ -146,8 +147,9 @@ test("Places sync saves leads in-process and skips known ones on rerun", async (
   assert.match(leads[0].external_id, /^google_place:place/);
   assert.match(leads[0].phone_normalized, /^\+1801555010\d$/);
   assert.equal(leads[0].profile.organic.skipped, false);
+  assert.ok(leads[0].profile.weakness_score > 0);
   assert.ok(leads[0].profile.hunter_fit.score > 0);
-  assert.match(leads[0].notes, /^Fit: \d+\/100/);
+  assert.match(leads[0].notes, /^Weakness: \d+\/100/);
   assert.deepEqual(selfCalls(), []);
 
   const again = await runHunterSyncInline(5);
@@ -265,7 +267,7 @@ test("Hunter rotates searches and keeps leads found before the deadline", async 
   }
 });
 
-test("Hunter drops weak, closed, dormant, chain, and lead-gen listings", async () => {
+test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", async () => {
   usePlaces();
   places = [
     place(1),
@@ -290,11 +292,16 @@ test("Hunter drops weak, closed, dormant, chain, and lead-gen listings", async (
     return directory;
   };
   const result = await runHunterSyncInline(5);
-  assert.equal(result.posted, 2, result.error);
-  // Best fit is saved last so it tops the queue.
-  assert.deepEqual(leads.map((l) => l.external_id), ["google_place:place1", "google_place:place13"]);
+  assert.equal(result.posted, 5, result.error);
+  const saved = leads.map((l) => l.external_id);
+  for (const n of [3, 4, 5, 8, 10, 11]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
+  assert.ok(saved.some((id) => id === "google_place:place2" || id === "google_place:place6"), "a thin or no-website listing should stay");
+  const scores = leads.map((l) => l.profile.weakness_score);
+  for (let i = 1; i < scores.length; i++) assert.ok(scores[i] >= scores[i - 1], "weakest listing should be saved last");
   const detailed = calls.filter((u) => u.pathname.includes("details")).map((u) => u.searchParams.get("place_id"));
-  for (const n of [2, 3, 4, 5]) assert.ok(!detailed.includes(`place${n}`), `place${n} should be screened early`);
+  for (const n of [3, 4, 5]) assert.ok(!detailed.includes(`place${n}`), `place${n} should be screened early`);
+  assert.ok(detailed.includes("place2"));
+  assert.ok(detailed.includes("place6"));
 });
 
 test("the next run resumes after the last search of the previous run", async () => {

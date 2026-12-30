@@ -43,6 +43,13 @@ export function hunterPitchFromLead(
   const profile = resolveLeadProfile(lead);
   if (!profile) return null;
 
+  if (typeof profile.weakness_score === "number") {
+    const reasons = profile.weakness_signals?.map((s) => s.evidence).filter(Boolean) ?? profile.hunter_fit?.reasons ?? [];
+    return reasons.length
+      ? `Weakness ${profile.weakness_score}/100 · ${reasons.slice(0, 3).join(" · ")}`
+      : `Weakness ${profile.weakness_score}/100`;
+  }
+
   const fit = profile.hunter_fit;
   if (fit && Array.isArray(fit.reasons) && fit.reasons.length) {
     return `Fit ${fit.score}/100 · ${fit.reasons.join(" · ")}`;

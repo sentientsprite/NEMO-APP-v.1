@@ -84,6 +84,22 @@ test("mailto is encoded, stays under the length cap, and has no Prana branding",
   assert.doesNotMatch(href, /Prana/i);
 });
 
+test("Hunter drafts use the top weak-presence finding when no audit exists", () => {
+  const lead = {
+    name: "HB HVAC Services Utah",
+    company: "HB HVAC Services Utah",
+    email: "office@hbhvac.example",
+    notes: null,
+    profile: {
+      address: "100 State St, Salt Lake City, UT 84101, USA",
+      weakness_score: 61,
+      weakness_signals: [{ code: "NO_WEBSITE", category: "no_website", points: 35, evidence: "No website listed on Google Business Profile" }],
+    },
+  };
+  const rendered = firstTouchEmail(lead);
+  assert.match(rendered.body, /One thing stood out: No website listed on Google Business Profile/);
+});
+
 test("Hunter leads without a person name greet with Hi there", () => {
   const lead = {
     name: "HB HVAC Services Utah",

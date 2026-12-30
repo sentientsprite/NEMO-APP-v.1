@@ -22,12 +22,20 @@ export interface LeadOrganicProfile {
   fetched_at?: string;
 }
 
-/** Why Hunter picked an established business. */
+/** Why Hunter picked a business. Live Hunter stores the weak-presence score here. */
 export interface LeadFit {
-  /** 0–100; higher means a stronger business with room to improve. */
+  /** 0–100; on the live Hunter path, higher means weaker online presence. */
   score: number;
   reasons: string[];
   latest_review_at?: string | null;
+}
+
+/** One failing signal from the weak-presence scorer. */
+export interface WeaknessSignal {
+  code: string;
+  category: string;
+  points: number;
+  evidence: string;
 }
 
 /** Structured Maps / GBP snapshot stored on outbound_leads.profile */
@@ -47,6 +55,10 @@ export interface LeadProfile {
   fetched_at?: string;
   organic?: LeadOrganicProfile | null;
   hunter_fit?: LeadFit | null;
+  /** 0–100; higher means weaker online presence. */
+  weakness_score?: number | null;
+  /** Verified weak-presence findings, strongest first. */
+  weakness_signals?: WeaknessSignal[] | null;
   /** Last search of the run that found this lead; the next run starts after it. */
   hunter_resume_after?: string | null;
   /** Older Hunter score (higher = weaker presence). */

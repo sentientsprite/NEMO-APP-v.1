@@ -124,7 +124,14 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
           ) : null}
         </Field>
       ) : null}
-      {profile.hunter_fit ? (
+      {typeof profile.weakness_score === "number" ? (
+        <Field label="Why Hunter picked this">
+          {profile.weakness_score}/100 weakness (higher = weaker presence)
+          {profile.weakness_signals?.length
+            ? `: ${profile.weakness_signals.slice(0, 3).map((s) => s.evidence).join(", ")}`
+            : ""}
+        </Field>
+      ) : profile.hunter_fit ? (
         <Field label="Why Hunter picked this">
           {profile.hunter_fit.score}/100 fit
           {Array.isArray(profile.hunter_fit.reasons) && profile.hunter_fit.reasons.length
