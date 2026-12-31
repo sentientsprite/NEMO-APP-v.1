@@ -10,7 +10,8 @@ const setSession = (next) => Object.assign(current, next);
 
 const webhook = require("../app/api/webhooks/hunter/route.ts");
 const run = require("../app/api/hunter/run/route.ts");
-const { runHunterSyncInline, rotateQueries } = require("../lib/hunter-sync.ts");
+const { runHunterSyncInline, rotateQueries, DEFAULT_QUERIES } = require("../lib/hunter-sync.ts");
+const { keywordsForQuery } = require("../lib/hunter-weak-presence-score.ts");
 const fixtures = require("../scripts/fixtures/test-leads.json");
 
 const DB = "https://mockdb.supabase.test";
@@ -56,7 +57,7 @@ const place = (n, extra = {}) => ({
   formatted_address: "1 Main St, Murray, UT 84107",
   business_status: "OPERATIONAL",
   rating: 4.7,
-  user_ratings_total: 100 + n,
+  user_ratings_total: 12,
   website: `https://zephyrine${n}.example/`,
   types: ["general_contractor"],
   opening_hours: { open_now: true },
@@ -154,7 +155,7 @@ test("Places sync saves leads in-process and skips known ones on rerun", async (
 
   const again = await runHunterSyncInline(5);
   assert.equal(again.ok, false);
-  assert.match(again.error, /Found 0 new/);
+  assert.match(again.error, /saved nobody/);
   assert.equal(leads.length, 5);
 });
 
@@ -254,14 +255,14 @@ test("Hunter rotates searches and keeps leads found before the deadline", async 
   assert.deepEqual(rotateQueries(["a", "b", "c"], "b"), ["c", "a", "b"]);
   assert.deepEqual(rotateQueries(["a", "b"], null), ["a", "b"]);
   usePlaces();
-  leads.push({ id: "old", external_id: "google_place:old", maps_query: "electrician West Valley City UT" });
+  leads.push({ id: "old", external_id: "google_place:old", maps_query: "orthodontist Sandy UT" });
   const real = globalThis.fetch;
   globalThis.fetch = (input, init) =>
     String(input).includes("place_id=place5") ? new Promise(() => {}) : real(input, init);
   try {
     const result = await runHunterSyncInline(5, 300);
     assert.equal(result.posted, 4, result.error);
-    assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "roofing contractor Sandy UT");
+    assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "personal injury attorney West Jordan UT");
   } finally {
     globalThis.fetch = real;
   }
@@ -282,7 +283,7 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
     place(10),
     place(11, { name: "Quillfeather Air" }),
     place(12),
-    place(13, { name: "Bramblewood Air", user_ratings_total: 400 }),
+    place(13, { name: "Bramblewood Air", user_ratings_total: 50 }),
   ];
   sites["zephyrine10.example"] = () => new Response("<p>This site is a free service to assist homeowners in connecting with local service providers.</p>");
   serp = (q) => {
@@ -294,7 +295,7 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
   const result = await runHunterSyncInline(5);
   assert.equal(result.posted, 5, result.error);
   const saved = leads.map((l) => l.external_id);
-  for (const n of [3, 4, 5, 8, 10, 11]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
+  for (const n of [3, 4, 5, 8, 10, 11, 13]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
   assert.ok(saved.some((id) => id === "google_place:place2" || id === "google_place:place6"), "a thin or no-website listing should stay");
   const scores = leads.map((l) => l.profile.weakness_score);
   for (let i = 1; i < scores.length; i++) assert.ok(scores[i] >= scores[i - 1], "weakest listing should be saved last");
@@ -304,13 +305,91 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
   assert.ok(detailed.includes("place6"));
 });
 
+test("Hunter skips Maps-pack and page-1 listings, and saves nobody when none pass", async () => {
+  usePlaces();
+  places = [
+    place(1, { name: "Pack Heating" }),
+    place(2, { name: "Page One Heating" }),
+    place(3, { name: "Brand Only Heating" }),
+    place(4, { name: "No Site Heating", website: undefined }),
+    place(5, { name: "Forty Nine Heating", user_ratings_total: 49 }),
+  ];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname === "google.serper.dev" && !url.pathname.endsWith("/maps")) {
+      const { q } = JSON.parse(init.body);
+      calls.push(url);
+      if (q === "dentist Murray UT") {
+        return json({
+          organic: [{ link: "https://zephyrine2.example/", title: "Page One Heating" }, ...directory],
+          places: [{ title: "Pack Heating", placeId: "place1", phoneNumber: "(801) 555-0101", website: "https://zephyrine1.example/" }],
+          searchInformation: { totalResults: 50 },
+        });
+      }
+      if (q.startsWith('"Brand Only Heating"')) {
+        return json({
+          organic: [{ link: "https://zephyrine3.example/", title: "Brand Only Heating" }, ...directory],
+          places: [],
+          searchInformation: { totalResults: 8 },
+        });
+      }
+    }
+    return realFetch(input, init);
+  };
+  try {
+    const result = await runHunterSyncInline(5);
+    assert.equal(result.ok, true, result.error);
+    const saved = leads.map((l) => l.external_id);
+    assert.ok(!saved.includes("google_place:place1"), "Maps pack listing should be skipped");
+    assert.ok(!saved.includes("google_place:place2"), "own site on organic page 1 should be skipped");
+    assert.ok(saved.includes("google_place:place3"), "branded rank 1 is not itself a skip");
+    assert.ok(saved.includes("google_place:place4"), "a missing website stays eligible");
+    assert.ok(saved.includes("google_place:place5"), "49 reviews stays eligible");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  leads = [];
+  places = [place(1, { user_ratings_total: 50 }), place(2, { user_ratings_total: 80 })];
+  setSession({ user: { id: "u1" }, error: null });
+  const empty = await runRoute();
+  assert.equal(empty.status, 500);
+  const body = await empty.json();
+  assert.equal(body.ok, false);
+  assert.match(body.error, /Hunter saved nobody/);
+  assert.equal(leads.length, 0);
+});
+
 test("the next run resumes after the last search of the previous run", async () => {
   usePlaces();
   await runHunterSyncInline(5);
   const resume = leads[0].profile.hunter_resume_after;
-  assert.equal(resume, "plumbing services Midvale UT");
-  leads = [{ id: "old", external_id: "google_place:old", maps_query: "HVAC contractor Murray UT", resume_after: resume }];
+  assert.equal(resume, "orthodontist Sandy UT");
+  leads = [{ id: "old", external_id: "google_place:old", maps_query: "dentist Murray UT", resume_after: resume }];
   calls = [];
   await runHunterSyncInline(5);
-  assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "electrician West Valley City UT");
+  assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "personal injury attorney West Jordan UT");
+});
+
+test("Hunter searches high-margin industries before HVAC and plumbing", () => {
+  assert.deepEqual(DEFAULT_QUERIES.slice(0, 6), [
+    "dentist Murray UT",
+    "orthodontist Sandy UT",
+    "personal injury attorney West Jordan UT",
+    "family law attorney South Jordan UT",
+    "med spa Draper UT",
+    "cosmetic dentist Lehi UT",
+  ]);
+  assert.ok(DEFAULT_QUERIES.includes("dermatologist Bountiful UT"));
+  assert.ok(DEFAULT_QUERIES.includes("chiropractor Layton UT"));
+  assert.ok(DEFAULT_QUERIES.includes("roofing contractor Ogden UT"));
+  assert.ok(DEFAULT_QUERIES.includes("HVAC contractor American Fork UT"));
+  assert.ok(DEFAULT_QUERIES.includes("plumbing services Midvale UT"));
+  assert.ok(DEFAULT_QUERIES.includes("home remodeling contractor Provo UT"));
+  assert.ok(DEFAULT_QUERIES.includes("window replacement Orem UT"));
+  assert.equal(DEFAULT_QUERIES.some((q) => /pest control|fence company|flooring|restaurant|cleaning/i.test(q)), false);
+  assert.equal(keywordsForQuery("orthodontist Sandy UT")[0], "orthodontist");
+  assert.equal(keywordsForQuery("cosmetic dentist Lehi UT")[0], "cosmetic dentist");
+  assert.equal(keywordsForQuery("dentist Murray UT")[0], "dentist");
 });

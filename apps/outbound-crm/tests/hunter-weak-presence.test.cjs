@@ -3,6 +3,7 @@ const { test } = require("node:test");
 require("./load-app.cjs");
 
 const {
+  keywordsForQuery,
   mapVisibilitySignals,
   organicVisibilitySignals,
   rankWeakestFirst,
@@ -10,6 +11,14 @@ const {
   sumCappedScore,
 } = require("../lib/hunter-weak-presence-score.ts");
 const { auditWebsite } = require("../lib/hunter-site-audit.ts");
+
+test("new industries keep their own category keywords", () => {
+  assert.deepEqual(keywordsForQuery("med spa Draper UT"), ["med spa", "botox", "medical spa"]);
+  assert.deepEqual(keywordsForQuery("personal injury attorney West Jordan UT")[0], "personal injury attorney");
+  assert.deepEqual(keywordsForQuery("family law attorney South Jordan UT")[0], "family law attorney");
+  assert.equal(keywordsForQuery("dermatologist Bountiful UT")[0], "dermatologist");
+  assert.equal(keywordsForQuery("chiropractor Layton UT")[0], "chiropractor");
+});
 
 test("no website scores the no-website category and skips HTTP", async () => {
   const site = await auditWebsite({ website: null, phone: "(801) 555-0100", address: "1 Main St, Murray, UT", city: "Murray" });

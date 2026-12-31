@@ -18,6 +18,14 @@ export const CATEGORY_CAPS: Record<string, number> = {
 };
 
 export const TRADE_KEYWORDS: Record<string, readonly [string, string, string]> = {
+  "cosmetic dentist": ["cosmetic dentist", "veneers", "teeth whitening"],
+  orthodontist: ["orthodontist", "braces", "invisalign"],
+  "personal injury": ["personal injury attorney", "car accident lawyer", "injury lawyer"],
+  "family law": ["family law attorney", "divorce lawyer", "custody lawyer"],
+  "med spa": ["med spa", "botox", "medical spa"],
+  dermatologist: ["dermatologist", "dermatology", "skin doctor"],
+  chiropractor: ["chiropractor", "chiropractic", "back pain chiropractor"],
+  dentist: ["dentist", "dental implants", "emergency dentist"],
   hvac: ["furnace repair", "AC repair", "HVAC company"],
   plumbing: ["plumber", "water heater repair", "drain cleaning"],
   roofing: ["roofing contractor", "roof repair", "roof replacement"],
