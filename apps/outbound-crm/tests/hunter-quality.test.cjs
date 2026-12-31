@@ -46,11 +46,25 @@ test("listings are screened for activity, size, and independence", () => {
 
 test("weak-presence screening keeps thin listings and still drops chains", () => {
   assert.equal(q.screenWeakPresenceHit(listing({ user_ratings_total: 12 }), QUERY), null);
-  assert.equal(q.screenWeakPresenceListing(listing({ website: undefined }), QUERY), null);
-  assert.equal(q.screenWeakPresenceListing(listing({ rating: 3.6 }), QUERY), null);
-  assert.equal(q.screenWeakPresenceHit(listing({ business_status: "CLOSED_PERMANENTLY" }), QUERY), "closed");
-  assert.equal(q.screenWeakPresenceHit(listing({ name: "Mr. Rooter Plumbing of Sandy" }), QUERY), "chain");
-  assert.equal(q.screenWeakPresenceListing(listing({ formatted_phone_number: "(877) 555-0100" }), QUERY), "lead_gen");
+  assert.equal(q.screenWeakPresenceHit(listing({ user_ratings_total: 49 }), QUERY), null);
+  assert.equal(q.screenWeakPresenceHit(listing({ user_ratings_total: 50 }), QUERY), "too_large");
+  assert.equal(q.screenWeakPresenceListing(listing({ user_ratings_total: 12, website: undefined }), QUERY), null);
+  assert.equal(q.screenWeakPresenceListing(listing({ user_ratings_total: 12, rating: 3.6 }), QUERY), null);
+  assert.equal(q.screenWeakPresenceListing(listing({ user_ratings_total: 12, photos: [] }), QUERY), null);
+  assert.equal(q.screenWeakPresenceHit(listing({ user_ratings_total: 12, business_status: "CLOSED_PERMANENTLY" }), QUERY), "closed");
+  assert.equal(q.screenWeakPresenceHit(listing({ user_ratings_total: 12, name: "Mr. Rooter Plumbing of Sandy" }), QUERY), "chain");
+  assert.equal(q.screenWeakPresenceListing(listing({ user_ratings_total: 12, formatted_phone_number: "(877) 555-0100" }), QUERY), "lead_gen");
+  assert.equal(q.screenWeakPresenceListing(listing({ user_ratings_total: 80, website: undefined }), QUERY), "too_large");
+});
+
+test("Maps pack or own site on organic page 1 skips; branded rank does not", () => {
+  assert.equal(q.skipVisibleListing({ inMapsPack: true, ownSiteOrganicRank: null, organicPageChecked: true }), "already_ranking");
+  assert.equal(q.skipVisibleListing({ inMapsPack: false, ownSiteOrganicRank: 4, organicPageChecked: true }), "already_ranking");
+  assert.equal(q.skipVisibleListing({ inMapsPack: false, ownSiteOrganicRank: 10, organicPageChecked: true }), "already_ranking");
+  assert.equal(q.skipVisibleListing({ inMapsPack: false, ownSiteOrganicRank: 11, organicPageChecked: true }), null);
+  assert.equal(q.skipVisibleListing({ inMapsPack: false, ownSiteOrganicRank: null, organicPageChecked: true }), null);
+  assert.equal(q.skipVisibleListing({ inMapsPack: null, ownSiteOrganicRank: null, organicPageChecked: true }), "already_ranking");
+  assert.equal(q.skipVisibleListing({ inMapsPack: false, ownSiteOrganicRank: null, organicPageChecked: false }), "already_ranking");
 });
 
 test("only closure notices about this business count", () => {

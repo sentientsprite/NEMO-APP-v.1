@@ -12,6 +12,8 @@ import { listServicePackageGaps, THIN_SITE_INDEX_MAX, type ServicePackageGap } f
 export const MIN_REVIEWS = 40;
 /** More than this usually means a regional chain with its own marketing team. */
 export const MAX_REVIEWS = 1000;
+/** Live Hunter skips a listing at this many Google reviews. 49 stays eligible. */
+export const WEAK_PRESENCE_REVIEW_SKIP = 50;
 export const MIN_RATING = 4.0;
 export const MIN_PHOTOS = 3;
 /** No review in this long suggests the business has gone quiet. */
@@ -140,13 +142,15 @@ export function screenSearchHit(hit: PlaceDetailsResult, query: string): SkipRea
 }
 
 /**
- * Weak-presence Hunter keeps thin listings. Closed, chain, and lead-gen
- * rows are still dropped before a details lookup.
+ * Weak-presence Hunter keeps thin listings under the review cap.
+ * Closed, chain, lead-gen, and 50+ review rows are dropped before a details lookup.
+ * A missing website, low rating, or thin photo count is not a skip.
  */
 export function screenWeakPresenceHit(hit: PlaceDetailsResult, query: string): SkipReason | null {
   const name = hit.name ?? "";
   if (hit.business_status && hit.business_status !== "OPERATIONAL") return "closed";
   if (CLOSED_NAME.test(name)) return "closed";
+  if ((hit.user_ratings_total ?? 0) >= WEAK_PRESENCE_REVIEW_SKIP) return "too_large";
   if (isChain(name, hit.website)) return "chain";
   const cities = [leadLocation(hit.formatted_address, query)?.city, locationFromQuery(query)?.city];
   if (LEAD_GEN_NAME.test(name) || isGenericListingName(name, cities)) return "lead_gen";
@@ -170,11 +174,29 @@ export function screenListing(det: PlaceDetailsResult, query: string, now = Date
   return null;
 }
 
-/** Live Hunter path: keep no-website, thin-review, and low-rating listings. */
+/** Live Hunter path: keep no-website, low-rating, and under-50-review listings. */
 export function screenWeakPresenceListing(det: PlaceDetailsResult, query: string): SkipReason | null {
   const early = screenWeakPresenceHit(det, query);
   if (early) return early;
   if (isTollFree(det.formatted_phone_number ?? "")) return "lead_gen";
+  return null;
+}
+
+/**
+ * A Maps-pack hit or the business's own site on organic page 1 is enough to skip.
+ * A branded name rank is not an input here. No website cannot rank as its own site.
+ * Null pack or page means the check did not finish, so the listing is not saved.
+ */
+export function skipVisibleListing(opts: {
+  inMapsPack: boolean | null;
+  ownSiteOrganicRank: number | null;
+  organicPageChecked: boolean;
+}): SkipReason | null {
+  if (opts.inMapsPack == null || !opts.organicPageChecked) return "already_ranking";
+  if (opts.inMapsPack) return "already_ranking";
+  if (opts.ownSiteOrganicRank != null && opts.ownSiteOrganicRank >= 1 && opts.ownSiteOrganicRank <= 10) {
+    return "already_ranking";
+  }
   return null;
 }
 

@@ -56,7 +56,7 @@ const place = (n, extra = {}) => ({
   formatted_address: "1 Main St, Murray, UT 84107",
   business_status: "OPERATIONAL",
   rating: 4.7,
-  user_ratings_total: 100 + n,
+  user_ratings_total: 12,
   website: `https://zephyrine${n}.example/`,
   types: ["general_contractor"],
   opening_hours: { open_now: true },
@@ -154,7 +154,7 @@ test("Places sync saves leads in-process and skips known ones on rerun", async (
 
   const again = await runHunterSyncInline(5);
   assert.equal(again.ok, false);
-  assert.match(again.error, /Found 0 new/);
+  assert.match(again.error, /saved nobody/);
   assert.equal(leads.length, 5);
 });
 
@@ -282,7 +282,7 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
     place(10),
     place(11, { name: "Quillfeather Air" }),
     place(12),
-    place(13, { name: "Bramblewood Air", user_ratings_total: 400 }),
+    place(13, { name: "Bramblewood Air", user_ratings_total: 50 }),
   ];
   sites["zephyrine10.example"] = () => new Response("<p>This site is a free service to assist homeowners in connecting with local service providers.</p>");
   serp = (q) => {
@@ -294,7 +294,7 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
   const result = await runHunterSyncInline(5);
   assert.equal(result.posted, 5, result.error);
   const saved = leads.map((l) => l.external_id);
-  for (const n of [3, 4, 5, 8, 10, 11]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
+  for (const n of [3, 4, 5, 8, 10, 11, 13]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
   assert.ok(saved.some((id) => id === "google_place:place2" || id === "google_place:place6"), "a thin or no-website listing should stay");
   const scores = leads.map((l) => l.profile.weakness_score);
   for (let i = 1; i < scores.length; i++) assert.ok(scores[i] >= scores[i - 1], "weakest listing should be saved last");
@@ -302,6 +302,62 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
   for (const n of [3, 4, 5]) assert.ok(!detailed.includes(`place${n}`), `place${n} should be screened early`);
   assert.ok(detailed.includes("place2"));
   assert.ok(detailed.includes("place6"));
+});
+
+test("Hunter skips Maps-pack and page-1 listings, and saves nobody when none pass", async () => {
+  usePlaces();
+  places = [
+    place(1, { name: "Pack Heating" }),
+    place(2, { name: "Page One Heating" }),
+    place(3, { name: "Brand Only Heating" }),
+    place(4, { name: "No Site Heating", website: undefined }),
+    place(5, { name: "Forty Nine Heating", user_ratings_total: 49 }),
+  ];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname === "google.serper.dev" && !url.pathname.endsWith("/maps")) {
+      const { q } = JSON.parse(init.body);
+      calls.push(url);
+      if (q === "furnace repair Murray UT") {
+        return json({
+          organic: [{ link: "https://zephyrine2.example/", title: "Page One Heating" }, ...directory],
+          places: [{ title: "Pack Heating", placeId: "place1", phoneNumber: "(801) 555-0101", website: "https://zephyrine1.example/" }],
+          searchInformation: { totalResults: 50 },
+        });
+      }
+      if (q.startsWith('"Brand Only Heating"')) {
+        return json({
+          organic: [{ link: "https://zephyrine3.example/", title: "Brand Only Heating" }, ...directory],
+          places: [],
+          searchInformation: { totalResults: 8 },
+        });
+      }
+    }
+    return realFetch(input, init);
+  };
+  try {
+    const result = await runHunterSyncInline(5);
+    assert.equal(result.ok, true, result.error);
+    const saved = leads.map((l) => l.external_id);
+    assert.ok(!saved.includes("google_place:place1"), "Maps pack listing should be skipped");
+    assert.ok(!saved.includes("google_place:place2"), "own site on organic page 1 should be skipped");
+    assert.ok(saved.includes("google_place:place3"), "branded rank 1 is not itself a skip");
+    assert.ok(saved.includes("google_place:place4"), "a missing website stays eligible");
+    assert.ok(saved.includes("google_place:place5"), "49 reviews stays eligible");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  leads = [];
+  places = [place(1, { user_ratings_total: 50 }), place(2, { user_ratings_total: 80 })];
+  setSession({ user: { id: "u1" }, error: null });
+  const empty = await runRoute();
+  assert.equal(empty.status, 500);
+  const body = await empty.json();
+  assert.equal(body.ok, false);
+  assert.match(body.error, /Hunter saved nobody/);
+  assert.equal(leads.length, 0);
 });
 
 test("the next run resumes after the last search of the previous run", async () => {

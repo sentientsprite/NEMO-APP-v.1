@@ -44,7 +44,7 @@ export function RunHunterWorkflowButton() {
         <div className="min-w-0 flex-1 basis-48">
           <p className="text-sm font-semibold text-indigo-950 dark:text-indigo-100">Find new leads</p>
           <p className="mt-0.5 text-sm text-indigo-900/80 dark:text-indigo-100">
-            Hunter adds 3–5 local businesses with the weakest online presence, worst first. It skips closed, chain, and lead-gen listings, plus ones you already have.
+            Hunter saves up to 5 local businesses with a weak search or Maps presence, worst first. It skips listings with 50 or more reviews, a Maps-pack spot, or their own site on page 1 of a local category search. Closed, chain, lead-gen, and toll-free listings are skipped too. A missing website is allowed. If none pass, nobody is saved.
           </p>
         </div>
         <button

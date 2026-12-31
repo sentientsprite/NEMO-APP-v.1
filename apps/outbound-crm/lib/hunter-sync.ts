@@ -23,11 +23,13 @@ import {
   screenWeakPresenceListing,
   searchName,
   searchSaysClosed,
+  skipVisibleListing,
   type SkipReason,
 } from "@/lib/hunter-quality";
 import {
   cityForListing,
   keywordsForQuery,
+  matchesMapsItem,
   rankWeakestFirst,
   scoreWeakPresence,
   tradeFromQuery,
@@ -283,6 +285,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
   type Ranking = {
     organicKeyword: string;
     packItems: MapsPlace[] | null;
+    packChecked: boolean;
     mapsByKeyword: Array<{ keyword: string; items: MapsPlace[] | null }>;
     organicPages: OrganicItem[][];
   };
@@ -301,12 +304,17 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
         return true;
       };
       let packItems: MapsPlace[] | null = null;
+      let packChecked = false;
       const mapsByKeyword: Array<{ keyword: string; items: MapsPlace[] | null }> = [];
       const organicPages: OrganicItem[][] = [];
       try {
         if (take()) {
           const page1 = await cachedSearch(`${organicKeyword} ${city} UT`, 10, 1);
-          packItems = page1.localPack?.length ? page1.localPack : null;
+          // An empty pack is a finished check. A missing pack field is not.
+          if (Array.isArray(page1.localPack)) {
+            packItems = page1.localPack;
+            packChecked = true;
+          }
           organicPages.push(page1.items);
         }
         if (take()) {
@@ -321,9 +329,9 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
           mapsByKeyword.push({ keyword, items: await cachedMaps(`${keyword} ${city} UT`) });
         }
       } catch {
-        // Unknown ranking adds no map/organic points. Keep the listing.
+        // A failed ranking check does not save the listing. See skipVisibleListing.
       }
-      return { organicKeyword, packItems, mapsByKeyword, organicPages };
+      return { organicKeyword, packItems, packChecked, mapsByKeyword, organicPages };
     })();
     rankingCache.set(key, hit);
     return hit;
@@ -395,6 +403,17 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     if (searchSaysClosed(branded, shortName, host)) return skip("closed");
 
     const ranking = await rankingFor(city, c.query);
+    const inMapsPack = ranking.packChecked
+      ? ranking.packItems!.some((item) =>
+          matchesMapsItem({ name, phone, website: searchedSite, place_id: placeId }, item),
+        )
+      : null;
+    const visibleSkip = skipVisibleListing({
+      inMapsPack,
+      ownSiteOrganicRank: searchedSite ? (organic.category_own_rank ?? null) : null,
+      organicPageChecked: Boolean(organic.category_query) && organic.category_result_count != null,
+    });
+    if (visibleSkip) return skip(visibleSkip);
     const scored = await scoreWeakPresence({
       name,
       phone,
@@ -552,8 +571,8 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     return {
       ok: false,
       error: outOfTime
-        ? "Hunter ran out of time before finding a lead. Try again in a moment."
-        : "Found 0 new local businesses to rank. The search list may be used up and need new trades or cities.",
+        ? "Hunter ran out of time before finding a lead. Nobody was saved. Try again in a moment."
+        : "Hunter saved nobody. No listing passed the weak-lead filters.",
     };
   }
 
