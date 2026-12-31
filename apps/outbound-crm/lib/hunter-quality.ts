@@ -93,7 +93,9 @@ const TRADE_WORDS = new Set(
     "furnace ac roofing roofer roofers roof garage door doors overhead repair repairs concrete landscaping landscape " +
     "lawn pest control exterminator exterminators tree trees fence fencing painting painter painters flooring " +
     "gutter gutters window windows replacement remodeling remodeler contractor contractors contracting " +
-    "restoration water damage locksmith locksmiths drain sewer handyman"
+    "restoration water damage locksmith locksmiths drain sewer handyman " +
+    "dentist dentists dental orthodontist orthodontics attorney attorneys lawyer lawyers injury dermatologist " +
+    "dermatology chiropractor chiropractic spa medspa"
   ).split(" "),
 );
 const FILLER_WORDS = new Set(

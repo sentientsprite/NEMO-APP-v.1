@@ -60,28 +60,25 @@ type LeadBody = {
   profile?: LeadProfile;
 };
 
-/** Higher-ticket Wasatch Front trades, mixed so one run doesn't fill up on a single trade. */
-const DEFAULT_QUERIES = [
-  "HVAC contractor Murray UT",
-  "plumbing services Midvale UT",
-  "electrician West Valley City UT",
-  "roofing contractor Sandy UT",
-  "concrete contractor West Jordan UT",
-  "landscaping Taylorsville UT",
-  "garage door repair Ogden UT",
-  "painting contractor Lehi UT",
-  "fence company South Jordan UT",
-  "pest control Draper UT",
-  "tree service Bountiful UT",
-  "flooring contractor Provo UT",
-  "home remodeling contractor Layton UT",
-  "window replacement Orem UT",
-  "water damage restoration Herriman UT",
-  "gutter installation Riverton UT",
+/**
+ * Higher-margin, marketing-spend industries first, then the home-service
+ * trades the owner still wants. One run searches the first six of these
+ * unless that pass finds nobody. Thin-margin trades are not on this list.
+ */
+export const DEFAULT_QUERIES = [
+  "dentist Murray UT",
+  "orthodontist Sandy UT",
+  "personal injury attorney West Jordan UT",
+  "family law attorney South Jordan UT",
+  "med spa Draper UT",
+  "cosmetic dentist Lehi UT",
+  "dermatologist Bountiful UT",
+  "chiropractor Layton UT",
+  "roofing contractor Ogden UT",
   "HVAC contractor American Fork UT",
-  "drywall contractor Kaysville UT",
-  "plumbing services Spanish Fork UT",
-  "roofing contractor Tooele UT",
+  "plumbing services Midvale UT",
+  "home remodeling contractor Provo UT",
+  "window replacement Orem UT",
 ];
 
 /** Stop looking for leads after this long, leaving time to save inside the 60s route limit. */
