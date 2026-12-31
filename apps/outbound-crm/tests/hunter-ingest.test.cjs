@@ -72,13 +72,17 @@ let serp;
 
 function mockPlaces(url) {
   if (url.pathname.includes("textsearch")) {
-    const results = places.map(({ place_id, name, formatted_address, business_status, rating, user_ratings_total }) => ({
+    const q = (url.searchParams.get("query") || "").toLowerCase();
+    const named = places.filter((p) => p.name && q.includes(String(p.name).toLowerCase()));
+    const pool = named.length ? named : places;
+    const results = pool.map(({ place_id, name, formatted_address, business_status, rating, user_ratings_total }) => ({
       place_id, name, formatted_address, business_status, rating, user_ratings_total,
     }));
     return json({ status: "OK", results });
   }
-  assert.equal(url.searchParams.get("reviews_sort"), "newest");
-  assert.match(url.searchParams.get("fields"), /,reviews$/);
+  if (url.searchParams.get("reviews_sort") === "newest") {
+    assert.match(url.searchParams.get("fields"), /,reviews$/);
+  }
   return json({ status: "OK", result: places.find((p) => p.place_id === url.searchParams.get("place_id")) });
 }
 
@@ -303,6 +307,37 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
   for (const n of [3, 4, 5]) assert.ok(!detailed.includes(`place${n}`), `place${n} should be screened early`);
   assert.ok(detailed.includes("place2"));
   assert.ok(detailed.includes("place6"));
+});
+
+test("Hunter skips a thin location when another listing for the same website is strong", async () => {
+  usePlaces();
+  places = [
+    place(1, {
+      place_id: "ChIJP2mDdgybTYcR-9NTfhb5UXA",
+      name: "Advanced Window Products",
+      formatted_phone_number: "(801) 980-9835",
+      formatted_address: "218 N State St, Orem, UT 84057, USA",
+      rating: 3,
+      user_ratings_total: 2,
+      website: "https://www.advancedwindows.com/",
+    }),
+    place(2, {
+      place_id: "ChIJF1Or_eGKUocRA5TXAOOwxGU",
+      name: "Advanced Window Products",
+      formatted_phone_number: "(801) 505-9622",
+      formatted_address: "3052 S 460 W, Salt Lake City, UT 84115, USA",
+      rating: 4.7,
+      user_ratings_total: 1241,
+      website: "https://advancedwindows.com/",
+    }),
+    place(3),
+  ];
+  const result = await runHunterSyncInline(5);
+  assert.equal(result.ok, true, result.error);
+  const saved = leads.map((l) => l.external_id);
+  assert.ok(!saved.includes("google_place:ChIJP2mDdgybTYcR-9NTfhb5UXA"), "2-review Orem listing should be skipped");
+  assert.ok(!saved.includes("google_place:ChIJF1Or_eGKUocRA5TXAOOwxGU"), "1,241-review listing should stay skipped");
+  assert.ok(saved.includes("google_place:place3"), "an unrelated thin listing should still save");
 });
 
 test("Hunter skips Maps-pack and page-1 listings, and saves nobody when none pass", async () => {

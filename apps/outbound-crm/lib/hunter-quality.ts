@@ -184,6 +184,44 @@ export function screenWeakPresenceListing(det: PlaceDetailsResult, query: string
   return null;
 }
 
+function listingNameKey(name: string | null | undefined): string {
+  return words(searchName(name ?? ""));
+}
+
+/**
+ * Other Google listings for the same company. Match on company name, and on
+ * website host when the candidate listing has a website.
+ */
+export function sameCompanyListing(
+  candidate: { name?: string | null; website?: string | null; place_id?: string | null },
+  other: { name?: string | null; website?: string | null; place_id?: string | null },
+): boolean {
+  if (candidate.place_id && other.place_id && candidate.place_id === other.place_id) return false;
+  const candidateName = listingNameKey(candidate.name);
+  const otherName = listingNameKey(other.name);
+  if (!candidateName || !otherName || candidateName !== otherName) return false;
+  const candidateHost = hostnameFromUrl(candidate.website);
+  if (!candidateHost) return true;
+  const otherHost = hostnameFromUrl(other.website);
+  return Boolean(otherHost && candidateHost === otherHost);
+}
+
+/**
+ * Skip a weak listing when another Google listing for the same company
+ * already has 50 or more reviews. The per-listing 50-review skip stays in
+ * screenWeakPresenceHit.
+ */
+export function companyReviewSkip(
+  candidate: PlaceDetailsResult,
+  others: Array<Pick<PlaceDetailsResult, "name" | "website" | "place_id" | "user_ratings_total">>,
+): SkipReason | null {
+  for (const other of others) {
+    if (!sameCompanyListing(candidate, other)) continue;
+    if ((other.user_ratings_total ?? 0) >= WEAK_PRESENCE_REVIEW_SKIP) return "too_large";
+  }
+  return null;
+}
+
 /**
  * A Maps-pack hit or the business's own site on organic page 1 is enough to skip.
  * A branded name rank is not an input here. No website cannot rank as its own site.
