@@ -16,7 +16,16 @@ const PASSWORD = "fixture-pass";
 
 const now = Date.now();
 let leads = [
-  fixtureLead("Fixture Plumbing", "Fixture Plumbing LLC", "8015550101", "pat@example.test", "fixture_local", "new", null, "Not emailed yet", null),
+  {
+    ...fixtureLead("Mira Chen", "Fixture Plumbing LLC", "8015550191", "pat@example.test", "fixture_local", "new", null, "Contact: Mira Chen (Owner) · Direct phone: 8015550191 · Listing phone: 8015550101", null),
+    profile: {
+      contact_name: "Mira Chen",
+      contact_role: "owner",
+      contact_source: "https://fixture-plumbing.example/about",
+      listing_phone: "8015550101",
+      website: "https://fixture-plumbing.example/",
+    },
+  },
   fixtureLead("Fixture Roofing", "Fixture Roofing", "8015550102", "lee@example.test", "fixture_local", "new", null, null, null),
   fixtureLead("Fixture HVAC", "Fixture HVAC Co", "8015550103", "sam@example.test", "fixture_local", "contacted", "2026-12-31", "Emailed Dec 29", "2026-12-29T18:00:00Z"),
   fixtureLead("Fixture Dental", "Fixture Dental", "8015550104", "dental@example.test", "fixture_local", "follow_up", "2026-12-30", "Follow up Friday", null),

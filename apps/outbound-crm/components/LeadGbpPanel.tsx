@@ -2,6 +2,7 @@ import { formatTime } from "@/lib/lead-queue";
 import { hasOnlyGenericTypes } from "@/lib/lead-location";
 import {
   buildPreCallGaps,
+  contactRoleLabel,
   resolveLeadProfile,
   type LeadProfile,
   type PreCallGap,
@@ -69,6 +70,20 @@ function ProfileGrid({ profile }: { profile: LeadProfile }) {
 
   return (
     <dl className="grid gap-4 sm:grid-cols-2">
+      {profile.contact_name ? (
+        <Field label="Contact">
+          {profile.contact_name}
+          {contactRoleLabel(profile.contact_role) ? ` · ${contactRoleLabel(profile.contact_role)}` : ""}
+        </Field>
+      ) : null}
+      {profile.listing_phone ? <Field label="Google listing phone">{profile.listing_phone}</Field> : null}
+      {profile.contact_source ? (
+        <Field label="Contact source">
+          <a href={profile.contact_source} target="_blank" rel="noreferrer" className="text-indigo-600 underline">
+            {profile.contact_source}
+          </a>
+        </Field>
+      ) : null}
       <Field label="Website">
         {hasRealWebsite ? (
           <a href={website} target="_blank" rel="noreferrer" className="text-indigo-600 underline">

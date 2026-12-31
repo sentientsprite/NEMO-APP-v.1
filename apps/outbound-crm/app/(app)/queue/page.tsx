@@ -7,6 +7,7 @@ import { LeadQueueTable, type LeadTableRow } from "@/components/LeadQueueTable";
 import { RunHunterWorkflowButton } from "@/components/RunHunterWorkflowButton";
 import { callStatusBadgeClass, resolveCallStatus } from "@/lib/call-status";
 import { emailOutreachBadgeClass, resolveEmailOutreach } from "@/lib/email-outreach";
+import { contactRoleLabel, resolveLeadProfile } from "@/lib/lead-profile";
 import { leadHref, queueHref, queueView, statusLabel, tableStatusFilter } from "@/lib/lead-queue";
 import { auditHintFromLead, hunterPitchFromLead, leadChannel } from "@/lib/lead-ux";
 import { createClient } from "@/lib/supabase/server";
@@ -239,6 +240,9 @@ export default async function QueuePage({ searchParams }: PageProps) {
                       <Link href={leadHref(lead.id, callStatus, "call")} className="text-lg font-semibold text-indigo-700">
                         {lead.name}
                       </Link>
+                      {contactRoleLabel(resolveLeadProfile(lead)?.contact_role) ? (
+                        <p className="text-sm font-medium text-slate-700">{contactRoleLabel(resolveLeadProfile(lead)?.contact_role)}</p>
+                      ) : null}
                       {lead.company && lead.company !== lead.name ? <p className="text-sm text-slate-600">{lead.company}</p> : null}
                       <p className="text-xs text-slate-500">
                         {statusLabel(lead.status)}
