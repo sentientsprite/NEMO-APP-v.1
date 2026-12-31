@@ -304,6 +304,86 @@ function napSignals(
   return signals;
 }
 
+const TECHNICAL_SAVE_CODES = new Set([
+  "SITE_FETCH_FAILED",
+  "BROKEN_PAGE",
+  "MISSING_TITLE",
+  "MISSING_META_DESCRIPTION",
+  "ROBOTS_NOINDEX",
+  "ROBOTS_BLOCKED",
+  "SITEMAP_MISSING",
+  "SITEMAP_INVALID_XML",
+  "SITEMAP_EMPTY",
+  "NO_HTTPS",
+  "NO_TAG_MANAGER_OR_ANALYTICS",
+]);
+
+const TAG_MANAGER_OR_ANALYTICS =
+  /googletagmanager\.com\/(?:gtm\.js|gtag\/js|ns\.html)|google-analytics\.com\/(?:analytics|ga|g\/collect|collect)|google-analytics\.com\/analytics\.js|\bGTM-[A-Z0-9]+\b|\bUA-\d+-\d+\b|\bG-[A-Z0-9]{6,}\b|gtag\s*\(|GoogleAnalyticsObject|google_analytics/i;
+
+/** True when the save crawl found a technical website problem worth pitching. */
+export function hasTechnicalWebsiteProblem(signals: Array<{ code: string }>): boolean {
+  return signals.some((signal) => TECHNICAL_SAVE_CODES.has(signal.code));
+}
+
+function hasTagManagerOrAnalytics(html: string): boolean {
+  return TAG_MANAGER_OR_ANALYTICS.test(html);
+}
+
+type RobotsRule = { allow: boolean; path: string };
+type RobotsGroup = { agents: string[]; rules: RobotsRule[] };
+
+function parseRobotsGroups(body: string): RobotsGroup[] {
+  const groups: RobotsGroup[] = [];
+  let current: RobotsGroup | null = null;
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const match = line.match(/^([a-z-]+)\s*:\s*(.*)$/i);
+    if (!match) continue;
+    const key = match[1]!.toLowerCase();
+    const value = match[2]!.trim();
+    if (key === "user-agent") {
+      if (!current || current.rules.length) {
+        current = { agents: [value.toLowerCase()], rules: [] };
+        groups.push(current);
+      } else {
+        current.agents.push(value.toLowerCase());
+      }
+    } else if ((key === "allow" || key === "disallow") && current) {
+      current.rules.push({ allow: key === "allow", path: value });
+    }
+  }
+  return groups;
+}
+
+function robotsRuleMatches(rulePath: string, path: string): boolean {
+  if (!rulePath) return false;
+  const anchored = rulePath.endsWith("$");
+  const pattern = (anchored ? rulePath.slice(0, -1) : rulePath).replace(/\*/g, "");
+  if (!pattern) return false;
+  if (anchored) return path === pattern || (pattern.endsWith("/") && path === pattern.slice(0, -1));
+  return path === pattern || path.startsWith(pattern) || (pattern !== "/" && `${path}/` === pattern);
+}
+
+/** True when robots.txt blocks Googlebot from the homepage. A missing robots file is not a block. */
+export function robotsBlocksGooglebot(body: string, path = "/"): boolean {
+  const groups = parseRobotsGroups(body);
+  const googlebot = groups.filter((group) => group.agents.some((agent) => agent === "googlebot" || agent.startsWith("googlebot")));
+  const star = groups.filter((group) => group.agents.includes("*"));
+  const use = googlebot.length ? googlebot : star;
+  let winner: RobotsRule | null = null;
+  for (const group of use) {
+    for (const rule of group.rules) {
+      if (!robotsRuleMatches(rule.path, path)) continue;
+      if (!winner || rule.path.length > winner.path.length || (rule.path.length === winner.path.length && rule.allow)) {
+        winner = rule;
+      }
+    }
+  }
+  return Boolean(winner && !winner.allow);
+}
+
 function sitemapSignals(origin: string, robots: FetchResult, sitemap: FetchResult, sitemapUrl: string, declared: boolean): WeakSignal[] {
   if (!sitemap.ok || sitemap.status >= 400 || !sitemap.body.trim()) {
     const detail = sitemap.error || (sitemap.status ? `HTTP ${sitemap.status}` : "unreachable");
@@ -359,13 +439,14 @@ export async function auditWebsite(record: {
   const domain = hostnameFromUrl(url) ?? "";
   const home = await safeFetch(url, true);
   if (!home.ok) {
+    const code = home.status >= 400 ? "BROKEN_PAGE" : "SITE_FETCH_FAILED";
     return {
       hasWebsite: true,
       url,
       domain,
       fetchOk: false,
       signals: [{
-        code: "SITE_FETCH_FAILED",
+        code,
         category: "website_infra",
         points: 18,
         evidence: `Website ${domain} failed to load (${home.error || `HTTP ${home.status}`})`,
@@ -417,6 +498,14 @@ export async function auditWebsite(record: {
   if (!metaContent(html, "description")) {
     signals.push({ code: "MISSING_META_DESCRIPTION", category: "website_infra", points: 3, evidence: "Homepage is missing a meta description for Google search results" });
   }
+  if (!hasTagManagerOrAnalytics(html)) {
+    signals.push({
+      code: "NO_TAG_MANAGER_OR_ANALYTICS",
+      category: "website_infra",
+      points: 8,
+      evidence: "Homepage has no Google Tag Manager and no analytics tag",
+    });
+  }
   if (!/<h1\b[^>]*>[\s\S]*?\S[\s\S]*?<\/h1>/i.test(html)) {
     signals.push({ code: "MISSING_H1", category: "website_infra", points: 3, evidence: "Homepage has no main H1 headline" });
   }
@@ -448,6 +537,14 @@ export async function auditWebsite(record: {
 
   const origin = `${parsed.protocol}//${parsed.host}`;
   const robots = await safeFetch(`${origin}/robots.txt`, true);
+  if (robots.ok && robotsBlocksGooglebot(robots.body || "")) {
+    signals.push({
+      code: "ROBOTS_BLOCKED",
+      category: "website_infra",
+      points: 10,
+      evidence: `robots.txt blocks Googlebot from the homepage of ${domain}`,
+    });
+  }
   const declared = [...(robots.body || "").matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]!);
   const sitemapUrl = declared[0] || `${origin}/sitemap.xml`;
   const sitemap = await safeFetch(sitemapUrl, true);

@@ -99,7 +99,7 @@ globalThis.fetch = async (input, init = {}) => {
     return json({ organic: serp(q), places: [], searchInformation: { totalResults: 50 } });
   }
   if (url.hostname.endsWith(".example")) {
-    return sites[url.hostname]?.() ?? new Response("<h1>Family owned heating</h1><a href='tel:8015550100'>Call</a>");
+    return sites[url.hostname]?.(url) ?? new Response("<h1>Family owned heating</h1><a href='tel:8015550100'>Call</a>");
   }
   // Behave like Vercel Authentication in front of the app.
   return json({ error: "protected" }, 401);
@@ -297,10 +297,12 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
     return directory;
   };
   const result = await runHunterSyncInline(5);
-  assert.equal(result.posted, 5, result.error);
+  assert.equal(result.ok, true, result.error);
+  assert.ok(result.posted >= 1 && result.posted <= 5, result.error);
   const saved = leads.map((l) => l.external_id);
-  for (const n of [3, 4, 5, 8, 10, 11, 13]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
-  assert.ok(saved.some((id) => id === "google_place:place2" || id === "google_place:place6"), "a thin or no-website listing should stay");
+  for (const n of [3, 4, 5, 6, 8, 10, 11, 13]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
+  assert.ok(saved.includes("google_place:place2"), "a thin listing with a technical website problem should stay");
+  assert.ok(!saved.includes("google_place:place6"), "a missing website is not a technical crawl problem");
   const scores = leads.map((l) => l.profile.weakness_score);
   for (let i = 1; i < scores.length; i++) assert.ok(scores[i] >= scores[i - 1], "weakest listing should be saved last");
   const detailed = calls.filter((u) => u.pathname.includes("details")).map((u) => u.searchParams.get("place_id"));
@@ -379,8 +381,8 @@ test("Hunter skips Maps-pack and page-1 listings, and saves nobody when none pas
     assert.ok(!saved.includes("google_place:place1"), "Maps pack listing should be skipped");
     assert.ok(!saved.includes("google_place:place2"), "own site on organic page 1 should be skipped");
     assert.ok(saved.includes("google_place:place3"), "branded rank 1 is not itself a skip");
-    assert.ok(saved.includes("google_place:place4"), "a missing website stays eligible");
-    assert.ok(saved.includes("google_place:place5"), "49 reviews stays eligible");
+    assert.ok(!saved.includes("google_place:place4"), "a missing website is not a technical crawl problem");
+    assert.ok(saved.includes("google_place:place5"), "49 reviews stays eligible when the site has a technical problem");
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -449,4 +451,85 @@ test("Hunter searches high-margin industries before HVAC and plumbing", () => {
   assert.equal(keywordsForQuery("orthodontist Sandy UT")[0], "orthodontist");
   assert.equal(keywordsForQuery("cosmetic dentist Lehi UT")[0], "cosmetic dentist");
   assert.equal(keywordsForQuery("dentist Murray UT")[0], "dentist");
+});
+
+const healthyHtml = (name) =>
+  `<!doctype html><html><head><title>${name}</title><meta name="description" content="${name} serves South Jordan families."><script src="https://www.googletagmanager.com/gtag/js?id=G-HEALTHY01"></script><script>gtag('config','G-HEALTHY01')</script></head><body><h1>${name}</h1><p>${name} is a family law firm in South Jordan, Utah. Call (385) 276-4717 for a consultation.</p></body></html>`;
+
+function healthySite(url) {
+  const host = url.hostname;
+  if (url.protocol === "http:") {
+    return new Response("", { status: 301, headers: { location: `https://${host}/` } });
+  }
+  if (url.pathname === "/robots.txt") {
+    return new Response(`User-agent: *\nAllow: /\nSitemap: https://${host}/sitemap.xml\n`, { headers: { "content-type": "text/plain" } });
+  }
+  if (url.pathname === "/sitemap.xml") {
+    return new Response(`<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${host}/</loc></url></urlset>`, {
+      headers: { "content-type": "application/xml" },
+    });
+  }
+  return new Response(healthyHtml(host), { headers: { "content-type": "text/html" } });
+}
+
+test("Hunter rejects a healthy site with analytics and no indexing block", async () => {
+  usePlaces();
+  places = [
+    place(1, {
+      name: "Miller Family Law",
+      formatted_phone_number: "(385) 276-4717",
+      formatted_address: "South Jordan, UT",
+      rating: 5,
+      user_ratings_total: 15,
+      website: "https://millerfamilylaw.example/",
+    }),
+    place(2),
+  ];
+  sites["millerfamilylaw.example"] = healthySite;
+  const result = await runHunterSyncInline(10);
+  assert.equal(result.ok, true, result.error);
+  const saved = leads.map((l) => l.external_id);
+  assert.ok(!saved.includes("google_place:place1"), "Miller Family Law should fail when the crawl finds a healthy site");
+  assert.ok(saved.includes("google_place:place2"), "a listing with a technical website problem should still save");
+});
+
+test("Hunter saves a listing when the crawl finds a technical website error", async () => {
+  usePlaces();
+  places = [place(1, { name: "Broken Title Heating", website: "https://brokentitle.example/" })];
+  sites["brokentitle.example"] = (url) => {
+    if (url.pathname === "/robots.txt") {
+      return new Response(`User-agent: *\nAllow: /\nSitemap: https://brokentitle.example/sitemap.xml\n`);
+    }
+    if (url.pathname === "/sitemap.xml") {
+      return new Response(`<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://brokentitle.example/</loc></url></urlset>`);
+    }
+    return new Response(`<!doctype html><html><head><meta name="description" content="Heating repair in Murray"><script src="https://www.googletagmanager.com/gtag/js?id=G-BROKEN01"></script></head><body><h1>Broken Title Heating</h1><p>Family owned heating repair in Murray, Utah. Call (801) 555-0101.</p></body></html>`);
+  };
+  const result = await runHunterSyncInline(10);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.posted, 1);
+  assert.equal(leads[0].external_id, "google_place:place1");
+  assert.ok(leads[0].profile.weakness_signals.some((s) => s.code === "MISSING_TITLE"));
+});
+
+test("Hunter run target is 10 qualifying leads", async () => {
+  usePlaces();
+  places = Array.from({ length: 12 }, (_, i) => place(i + 1));
+  const result = await runHunterSyncInline();
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.posted, 10);
+  assert.equal(leads.length, 10);
+});
+
+test("Hunter tells the signed-in user how many leads were saved when fewer than 10 qualify", async () => {
+  usePlaces();
+  setSession({ user: { id: "u1" }, error: null });
+  places = [place(1), place(2), place(3)];
+  const res = await runRoute();
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true, body.error);
+  assert.equal(body.posted, 3);
+  assert.match(body.message, /Added 3 new leads/);
+  assert.equal(leads.length, 3);
 });

@@ -32,7 +32,7 @@ function loadEnvFile(name: string) {
 loadEnvFile(".env.hunter.run");
 loadEnvFile(".env.local");
 
-const maxLeads = Math.min(5, Math.max(3, parseInt(process.env.HUNTER_MAX_LEADS || "5", 10) || 5));
+const maxLeads = Math.min(10, Math.max(10, parseInt(process.env.HUNTER_MAX_LEADS || "10", 10) || 10));
 
 async function main() {
   const result = await runHunterSyncInline(maxLeads);

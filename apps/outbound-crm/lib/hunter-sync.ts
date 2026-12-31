@@ -38,7 +38,7 @@ import {
   type MapsPlace,
   type OrganicItem,
 } from "@/lib/hunter-weak-presence-score";
-import { realWebsite, type WeakSignal } from "@/lib/hunter-site-audit";
+import { hasTechnicalWebsiteProblem, realWebsite, type WeakSignal } from "@/lib/hunter-site-audit";
 import { INGEST_MISCONFIGURED_DETAIL, ingestLead } from "@/lib/ingest-lead";
 import type { LeadFit, LeadProfile } from "@/lib/lead-profile";
 import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey, type PlaceDetailsResult } from "@/lib/places";
@@ -66,8 +66,9 @@ type LeadBody = {
 
 /**
  * Higher-margin, marketing-spend industries first, then the home-service
- * trades the owner still wants. One run searches the first six of these
- * unless that pass finds nobody. Thin-margin trades are not on this list.
+ * trades the owner still wants. One run keeps searching this list
+ * until it has enough qualifying leads or the list is exhausted.
+ * Thin-margin trades are not on this list.
  */
 export const DEFAULT_QUERIES = [
   "dentist Murray UT",
@@ -85,15 +86,14 @@ export const DEFAULT_QUERIES = [
   "window replacement Orem UT",
 ];
 
-/** Stop looking for leads after this long, leaving time to save inside the 60s route limit. */
-const SEARCH_BUDGET_MS = 45_000;
+/** Stop looking for leads after this long, leaving time to save inside the route limit. */
+const SEARCH_BUDGET_MS = 90_000;
 const PARALLEL_CANDIDATES = 6;
-/** Spending limits for one run. */
-const MAX_QUERIES = 6;
+/** Spending limits for one run. The query loop itself continues through DEFAULT_QUERIES. */
 const QUERIES_PER_ROUND = 2;
-const MAX_DETAILS = 40;
-const MAX_SEARCH_CHECKS = 20;
-const MAX_RANKING_SEARCHES = 30;
+const MAX_DETAILS = 80;
+const MAX_SEARCH_CHECKS = 80;
+const MAX_RANKING_SEARCHES = 60;
 
 /** Start after the query that produced the newest lead, so each run covers fresh ground. */
 export function rotateQueries(queries: string[], last: string | null | undefined): string[] {
@@ -127,8 +127,9 @@ const BLOCKED_NAME_PATTERNS: RegExp[] = [
   /\bmonkey\s+wrench\s+plumbing\b/i,
 ];
 
-const TARGET_MIN = 3;
-const TARGET_MAX = 5;
+/** Queue button and default run ask for this many qualifying leads. */
+export const HUNTER_RUN_TARGET = 10;
+const TARGET_MAX = HUNTER_RUN_TARGET;
 
 function placesKey(): string {
   return placesApiKey();
@@ -229,7 +230,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
   const deadline = Date.now() + budgetMs;
   const key = placesKey();
   if (!key) return { ok: false, error: "Missing GOOGLE_PLACES_API_KEY / GOOGLE_MAPS_API_KEY" };
-  const target = Math.min(TARGET_MAX, Math.max(TARGET_MIN, Math.floor(maxLeads) || TARGET_MAX));
+  const target = Math.min(TARGET_MAX, Math.max(1, Math.floor(maxLeads) || TARGET_MAX));
 
   if (!isOrganicSearchConfigured()) {
     return {
@@ -414,6 +415,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
         seenHosts.add(host);
       }
     }
+    if (!searchedSite) return skip("no_website");
     if (searchChecks >= MAX_SEARCH_CHECKS || serpError || Date.now() >= deadline) return;
 
     searchChecks++;
@@ -463,6 +465,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       organicPages: ranking.organicPages,
       organicKeyword: ranking.organicKeyword,
     });
+    if (!hasTechnicalWebsiteProblem(scored.failing_signals)) return skip("healthy_site");
     if (knownPlaceIds.has(placeId)) return;
 
     const packages = listServicePackageGaps(profile, organic).filter((p) => p.id !== "gbp_category_fix");
@@ -502,8 +505,6 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     for (let i = 0; i < queries.length && more(); i += QUERIES_PER_ROUND) {
       // Extras only come from searches already paid for.
       if (ranked.length >= target) break;
-      // An empty run leaves no marker, so keep going rather than repeat the same searches next time.
-      if (i >= MAX_QUERIES && ranked.length) break;
       const round = queries.slice(i, i + QUERIES_PER_ROUND);
       const found = await Promise.all(round.map((q) => textSearch(key, q)));
       lastSearched = round[round.length - 1]!;
@@ -648,12 +649,12 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     };
   }
 
-  if (posted < TARGET_MIN) {
+  if (posted < target) {
     return {
       ok: true,
       mode: "places",
       posted,
-      message: `Added ${posted} new lead${posted === 1 ? "" : "s"} to the queue. Run Hunter again for more.`,
+      message: `Added ${posted} new lead${posted === 1 ? "" : "s"} to the queue. Fewer than ${target} listings had a technical website problem.`,
     };
   }
 

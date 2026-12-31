@@ -43,7 +43,7 @@ If **`nemo-app-v-1`** was mistakenly wired to **`apps/outbound-crm`**, switch th
 
 ### Inline button (`Run Hunter now` on `/queue`)
 
-Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](../lib/hunter-sync.ts). Weak-presence scoring is in [`lib/hunter-weak-presence-score.ts`](../lib/hunter-weak-presence-score.ts) and [`lib/hunter-site-audit.ts`](../lib/hunter-site-audit.ts). Chain, closed, and lead-gen screens stay in [`lib/hunter-quality.ts`](../lib/hunter-quality.ts). The homepage check is in [`lib/site-check.ts`](../lib/site-check.ts).
+Calls **`POST /api/hunter/run`** (`maxDuration` 120s) → [`lib/hunter-sync.ts`](../lib/hunter-sync.ts). Weak-presence scoring is in [`lib/hunter-weak-presence-score.ts`](../lib/hunter-weak-presence-score.ts) and [`lib/hunter-site-audit.ts`](../lib/hunter-site-audit.ts). Chain, closed, and lead-gen screens stay in [`lib/hunter-quality.ts`](../lib/hunter-quality.ts). The homepage check is in [`lib/site-check.ts`](../lib/site-check.ts).
 
 1. Places Text Search over higher-ticket trades, dropping closed, chain, and lead-gen hits before details
 2. Place Details, including the newest reviews
@@ -52,7 +52,7 @@ Calls **`POST /api/hunter/run`** (`maxDuration` 60s) → [`lib/hunter-sync.ts`](
 5. Score each listing 0–100, where a higher score means weaker online presence
 6. Save the weakest listings in-process, with the score and findings in `profile.weakness_score` and `profile.weakness_signals`
 
-Score categories match the DANIEL Hunter weak-presence mode: map pack, organic visibility, no website, NAP, sitemap, website infrastructure, and reviews. No website is a lead, not a skip.
+Score categories match the DANIEL Hunter weak-presence mode: map pack, organic visibility, no website, NAP, sitemap, website infrastructure, and reviews. A listing is saved only when the crawl finds a technical website problem: a failed or broken page, missing title or meta description, noindex, robots.txt blocking Googlebot, a missing or broken sitemap, an HTTPS failure, or no Google Tag Manager and no analytics tag.
 
 Hunter still skips a listing when:
 
@@ -62,9 +62,9 @@ Hunter still skips a listing when:
 | Chain | A known national chain or franchise, or franchise wording on the homepage |
 | Lead generation | A name that is only a city and a trade, a toll-free number, or a referral disclaimer on the homepage |
 
-Thin reviews, low ratings, missing websites, and businesses already ranking still stay in the pool so the weakest listings can rank first. The rules will sometimes keep a real business that the old established-business screens dropped. A homepage that times out or blocks the check still passes.
+Missing page one or few reviews is not enough to save a lead. A healthy site with analytics and no indexing block is skipped. A missing website is skipped because the save crawl cannot find a technical website problem.
 
-One run normally covers up to 6 Places searches, 40 detail lookups, 20 search checks, and 30 ranking searches. If it has found nothing, it continues through the rest of the list within those lookup limits. Ranking searches are reused for every business in the same city and trade.
+One run asks for 10 qualifying leads and keeps searching the high-margin query list until 10 are saved or the list is exhausted. If fewer than 10 qualify, Hunter saves only those and tells the signed-in user how many were saved. Lookup limits are 80 detail lookups, 80 search checks, and 60 ranking searches. Ranking searches are reused for every business in the same city and trade.
 
 **Vercel env (outbound-crm):**
 
