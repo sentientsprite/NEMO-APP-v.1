@@ -19,11 +19,13 @@ import {
   type SerpSearchResult,
 } from "@/lib/custom-search";
 import {
+  companyReviewSkip,
   screenWeakPresenceHit,
   screenWeakPresenceListing,
   searchName,
   searchSaysClosed,
   skipVisibleListing,
+  WEAK_PRESENCE_REVIEW_SKIP,
   type SkipReason,
 } from "@/lib/hunter-quality";
 import {
@@ -205,6 +207,24 @@ async function textSearch(key: string, query: string): Promise<PlaceDetailsResul
   return data.results || [];
 }
 
+/**
+ * Other Google listings for this company. Text Search does not return website,
+ * so a name match with 50+ reviews is confirmed with Place Details.
+ */
+async function loadCompanyListings(key: string, name: string, placeId: string): Promise<PlaceDetailsResult[]> {
+  const hits = await textSearch(key, searchName(name));
+  const listings: PlaceDetailsResult[] = [];
+  for (const hit of hits) {
+    if (!hit.place_id || hit.place_id === placeId) continue;
+    if (searchName(hit.name || "").toLowerCase() !== searchName(name).toLowerCase()) continue;
+    const reviews = hit.user_ratings_total;
+    if (typeof reviews === "number" && reviews < WEAK_PRESENCE_REVIEW_SKIP) continue;
+    const det = await fetchPlaceDetails(hit.place_id);
+    if (det) listings.push(det);
+  }
+  return listings;
+}
+
 async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<HunterSyncResult> {
   const deadline = Date.now() + budgetMs;
   const key = placesKey();
@@ -278,6 +298,13 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     const k = q.toLowerCase();
     let hit = mapsCache.get(k);
     if (!hit) mapsCache.set(k, (hit = mapsSearch(q)));
+    return hit;
+  };
+  const companyCache = new Map<string, Promise<PlaceDetailsResult[]>>();
+  const cachedCompanyListings = (name: string, placeId: string) => {
+    const k = `${searchName(name).toLowerCase()}|${placeId}`;
+    let hit = companyCache.get(k);
+    if (!hit) hit = companyCache.set(k, loadCompanyListings(key, name, placeId)).get(k)!;
     return hit;
   };
 
@@ -357,6 +384,15 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
 
     const listingSkip = screenWeakPresenceListing(det, c.query);
     if (listingSkip) return skip(listingSkip);
+
+    try {
+      const siblings = await cachedCompanyListings(name, placeId);
+      const companySkip = companyReviewSkip(det, siblings);
+      if (companySkip) return skip(companySkip);
+    } catch {
+      // A failed company lookup cannot confirm the other listings are thin.
+      return;
+    }
 
     const profile = placeDetailsToProfile(det, { maps_query: c.query });
     const website = realWebsite(profile.website);

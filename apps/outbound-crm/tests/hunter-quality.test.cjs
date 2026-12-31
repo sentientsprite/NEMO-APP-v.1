@@ -57,6 +57,45 @@ test("weak-presence screening keeps thin listings and still drops chains", () =>
   assert.equal(q.screenWeakPresenceListing(listing({ user_ratings_total: 80, website: undefined }), QUERY), "too_large");
 });
 
+test("a thin location is skipped when another listing for the same company is strong", () => {
+  const orem = {
+    name: "Advanced Window Products",
+    formatted_phone_number: "(801) 980-9835",
+    formatted_address: "218 N State St, Orem, UT 84057, USA",
+    business_status: "OPERATIONAL",
+    place_id: "ChIJP2mDdgybTYcR-9NTfhb5UXA",
+    rating: 3,
+    user_ratings_total: 2,
+    website: "https://www.advancedwindows.com/",
+  };
+  const saltLake = {
+    name: "Advanced Window Products",
+    place_id: "ChIJF1Or_eGKUocRA5TXAOOwxGU",
+    user_ratings_total: 1241,
+    website: "https://advancedwindows.com/",
+  };
+  const query = "window replacement Orem UT";
+
+  assert.equal(q.screenWeakPresenceListing(orem, query), null);
+  assert.equal(q.screenWeakPresenceHit(orem, query), null);
+  assert.equal(q.companyReviewSkip(orem, [orem, saltLake]), "too_large");
+  assert.equal(q.sameCompanyListing(orem, saltLake), true);
+
+  assert.equal(
+    q.companyReviewSkip(orem, [{ ...saltLake, user_ratings_total: 49 }]),
+    null,
+  );
+  assert.equal(
+    q.companyReviewSkip(orem, [{ ...saltLake, website: "https://other-windows.example/" }]),
+    null,
+  );
+  assert.equal(
+    q.companyReviewSkip(orem, [{ ...saltLake, name: "Advanced Glass Repair" }]),
+    null,
+  );
+  assert.equal(q.screenWeakPresenceHit({ ...orem, user_ratings_total: 50 }, query), "too_large");
+});
+
 test("Maps pack or own site on organic page 1 skips; branded rank does not", () => {
   assert.equal(q.skipVisibleListing({ inMapsPack: true, ownSiteOrganicRank: null, organicPageChecked: true }), "already_ranking");
   assert.equal(q.skipVisibleListing({ inMapsPack: false, ownSiteOrganicRank: 4, organicPageChecked: true }), "already_ranking");
