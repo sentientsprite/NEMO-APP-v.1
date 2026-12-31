@@ -297,12 +297,10 @@ test("Hunter drops closed, chain, and lead-gen listings and keeps weak ones", as
     return directory;
   };
   const result = await runHunterSyncInline(5);
-  assert.equal(result.ok, true, result.error);
-  assert.ok(result.posted >= 1 && result.posted <= 5, result.error);
+  assert.equal(result.posted, 5, result.error);
   const saved = leads.map((l) => l.external_id);
-  for (const n of [3, 4, 5, 6, 8, 10, 11, 13]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
-  assert.ok(saved.includes("google_place:place2"), "a thin listing with a technical website problem should stay");
-  assert.ok(!saved.includes("google_place:place6"), "a missing website is not a technical crawl problem");
+  for (const n of [3, 4, 5, 8, 10, 11, 13]) assert.ok(!saved.includes(`google_place:place${n}`), `place${n} should be dropped`);
+  assert.ok(saved.some((id) => id === "google_place:place2" || id === "google_place:place6"), "a thin or no-website listing should stay");
   const scores = leads.map((l) => l.profile.weakness_score);
   for (let i = 1; i < scores.length; i++) assert.ok(scores[i] >= scores[i - 1], "weakest listing should be saved last");
   const detailed = calls.filter((u) => u.pathname.includes("details")).map((u) => u.searchParams.get("place_id"));
@@ -381,7 +379,7 @@ test("Hunter skips Maps-pack and page-1 listings, and saves nobody when none pas
     assert.ok(!saved.includes("google_place:place1"), "Maps pack listing should be skipped");
     assert.ok(!saved.includes("google_place:place2"), "own site on organic page 1 should be skipped");
     assert.ok(saved.includes("google_place:place3"), "branded rank 1 is not itself a skip");
-    assert.ok(!saved.includes("google_place:place4"), "a missing website is not a technical crawl problem");
+    assert.ok(saved.includes("google_place:place4"), "a missing website stays eligible");
     assert.ok(saved.includes("google_place:place5"), "49 reviews stays eligible when the site has a technical problem");
   } finally {
     globalThis.fetch = realFetch;

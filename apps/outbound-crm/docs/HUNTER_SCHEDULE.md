@@ -52,7 +52,7 @@ Calls **`POST /api/hunter/run`** (`maxDuration` 120s) → [`lib/hunter-sync.ts`]
 5. Score each listing 0–100, where a higher score means weaker online presence
 6. Save the weakest listings in-process, with the score and findings in `profile.weakness_score` and `profile.weakness_signals`
 
-Score categories match the DANIEL Hunter weak-presence mode: map pack, organic visibility, no website, NAP, sitemap, website infrastructure, and reviews. A listing is saved only when the crawl finds a technical website problem: a failed or broken page, missing title or meta description, noindex, robots.txt blocking Googlebot, a missing or broken sitemap, an HTTPS failure, or no Google Tag Manager and no analytics tag.
+Score categories match the DANIEL Hunter weak-presence mode: map pack, organic visibility, no website, NAP, sitemap, website infrastructure, and reviews. A listing with a website is saved only when the crawl finds a technical website problem: a failed or broken page, missing title or meta description, noindex, robots.txt blocking Googlebot, a missing or broken sitemap, an HTTPS failure, or no Google Tag Manager and no analytics tag. A missing website still saves.
 
 Hunter still skips a listing when:
 
@@ -62,7 +62,7 @@ Hunter still skips a listing when:
 | Chain | A known national chain or franchise, or franchise wording on the homepage |
 | Lead generation | A name that is only a city and a trade, a toll-free number, or a referral disclaimer on the homepage |
 
-Missing page one or few reviews is not enough to save a lead. A healthy site with analytics and no indexing block is skipped. A missing website is skipped because the save crawl cannot find a technical website problem.
+Missing page one or few reviews is not enough to save a lead that has a website. A healthy site with analytics and no indexing block is skipped. A missing website still counts as a gap and stays eligible.
 
 One run asks for 10 qualifying leads and keeps searching the high-margin query list until 10 are saved or the list is exhausted. If fewer than 10 qualify, Hunter saves only those and tells the signed-in user how many were saved. Lookup limits are 80 detail lookups, 80 search checks, and 60 ranking searches. Ranking searches are reused for every business in the same city and trade.
 

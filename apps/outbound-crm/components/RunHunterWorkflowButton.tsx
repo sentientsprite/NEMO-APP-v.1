@@ -44,7 +44,7 @@ export function RunHunterWorkflowButton() {
         <div className="min-w-0 flex-1 basis-48">
           <p className="text-sm font-semibold text-indigo-950 dark:text-indigo-100">Find new leads</p>
           <p className="mt-0.5 text-sm text-indigo-900/80 dark:text-indigo-100">
-            Hunter saves at least 10 local businesses when that many have a technical website problem, worst first. It skips listings with 50 or more reviews, a Maps-pack spot, or their own site on page 1 of a local category search. Closed, chain, lead-gen, and toll-free listings are skipped too. A healthy site with analytics and no indexing block is not saved. If fewer than 10 qualify, Hunter saves only those and says how many.
+            Hunter saves at least 10 local businesses when that many qualify, worst first. A listing with a website needs a technical website problem. A missing website still counts as a gap. It skips listings with 50 or more reviews, a Maps-pack spot, or their own site on page 1 of a local category search. Closed, chain, lead-gen, and toll-free listings are skipped too. A healthy site with analytics and no indexing block is not saved. If fewer than 10 qualify, Hunter saves only those and says how many.
           </p>
         </div>
         <button

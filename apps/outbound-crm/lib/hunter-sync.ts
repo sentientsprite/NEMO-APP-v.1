@@ -415,7 +415,6 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
         seenHosts.add(host);
       }
     }
-    if (!searchedSite) return skip("no_website");
     if (searchChecks >= MAX_SEARCH_CHECKS || serpError || Date.now() >= deadline) return;
 
     searchChecks++;
@@ -465,7 +464,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       organicPages: ranking.organicPages,
       organicKeyword: ranking.organicKeyword,
     });
-    if (!hasTechnicalWebsiteProblem(scored.failing_signals)) return skip("healthy_site");
+    if (scored.has_website && !hasTechnicalWebsiteProblem(scored.failing_signals)) return skip("healthy_site");
     if (knownPlaceIds.has(placeId)) return;
 
     const packages = listServicePackageGaps(profile, organic).filter((p) => p.id !== "gbp_category_fix");
@@ -654,7 +653,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
       ok: true,
       mode: "places",
       posted,
-      message: `Added ${posted} new lead${posted === 1 ? "" : "s"} to the queue. Fewer than ${target} listings had a technical website problem.`,
+      message: `Added ${posted} new lead${posted === 1 ? "" : "s"} to the queue. Fewer than ${target} listings qualified.`,
     };
   }
 
