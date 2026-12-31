@@ -372,6 +372,28 @@ test("the next run resumes after the last search of the previous run", async () 
   assert.equal(calls.find((u) => u.pathname.includes("textsearch")).searchParams.get("query"), "personal injury attorney West Jordan UT");
 });
 
+test("Hunter saves a published owner and keeps the listing phone when none is found", async () => {
+  usePlaces();
+  places = [place(1), place(2)];
+  sites["zephyrine1.example"] = () =>
+    new Response("<a href='/about'>About</a><p>Owner: Mira Chen</p><p>Direct phone: (801) 555-0191</p><a href='tel:8015550101'>Call</a>");
+  sites["zephyrine2.example"] = () => new Response("<h1>Family owned heating</h1><a href='tel:8015550102'>Call</a>");
+  const result = await runHunterSyncInline(5);
+  assert.equal(result.ok, true, result.error);
+  const owner = leads.find((row) => row.external_id === "google_place:place1");
+  const plain = leads.find((row) => row.external_id === "google_place:place2");
+  assert.equal(owner.name, "Mira Chen");
+  assert.equal(owner.company, "Zephyrine Heating 1");
+  assert.equal(owner.phone, "(801) 555-0191");
+  assert.equal(owner.profile.contact_role, "owner");
+  assert.equal(owner.profile.listing_phone, "(801) 555-0101");
+  assert.match(owner.notes, /Listing phone: \(801\) 555-0101/);
+  assert.equal(plain.name, "Zephyrine Heating 2");
+  assert.equal(plain.company, "Zephyrine Heating 2");
+  assert.equal(plain.phone, "(801) 555-0102");
+  assert.equal(plain.profile.contact_name, undefined);
+});
+
 test("Hunter searches high-margin industries before HVAC and plumbing", () => {
   assert.deepEqual(DEFAULT_QUERIES.slice(0, 6), [
     "dentist Murray UT",

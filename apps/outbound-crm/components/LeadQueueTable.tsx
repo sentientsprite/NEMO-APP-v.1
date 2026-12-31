@@ -7,6 +7,7 @@ import { useMemo, useState, useTransition } from "react";
 import { bulkUpdateLeads, deleteLeads, updateLeadDetails } from "@/app/actions/leads";
 import { callStatusBadgeClass, type CallStatus } from "@/lib/call-status";
 import { emailOutreachBadgeClass, type EmailOutreach } from "@/lib/email-outreach";
+import { contactRoleLabel, resolveLeadProfile } from "@/lib/lead-profile";
 import { leadHref, statusLabel } from "@/lib/lead-queue";
 import { LEAD_STATUSES, type OutboundLead } from "@/lib/types";
 
@@ -153,6 +154,9 @@ export function LeadQueueTable({ rows, fromStatus }: Props) {
                     <Link href={leadHref(lead.id, fromStatus === "all" ? lead.status : fromStatus)} className="text-indigo-700">
                       {lead.name}
                     </Link>
+                    {contactRoleLabel(resolveLeadProfile(lead)?.contact_role) ? (
+                      <p className="text-xs font-medium text-slate-500">{contactRoleLabel(resolveLeadProfile(lead)?.contact_role)}</p>
+                    ) : null}
                   </td>
                   <td className="px-3 py-3 text-slate-700">{lead.company || "—"}</td>
                   <td className="px-3 py-3 font-mono text-slate-800">{lead.phone}</td>

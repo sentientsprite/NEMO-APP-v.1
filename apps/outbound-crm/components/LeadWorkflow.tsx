@@ -7,7 +7,7 @@ import { RunAuditButton } from "@/components/RunAuditButton";
 import { hostOf, publicAuditGaps, readAuditView, safeUrl } from "@/lib/audit-report";
 import { emailOutreachBadgeClass, resolveEmailOutreach } from "@/lib/email-outreach";
 import { activityLabel, formatTime, statusLabel, type NextLead } from "@/lib/lead-queue";
-import { resolveLeadProfile, type PreCallGap } from "@/lib/lead-profile";
+import { contactRoleLabel, resolveLeadProfile, type PreCallGap } from "@/lib/lead-profile";
 import { leadChannel, resolveAuditStatus, type AuditStatus } from "@/lib/lead-ux";
 import type { OutboundActivity, OutboundLead } from "@/lib/types";
 
@@ -175,6 +175,9 @@ export function LeadWorkflow({
           ) : null}
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900">{lead.name}</h1>
+        {contactRoleLabel(profile?.contact_role) ? (
+          <p className="text-sm font-medium text-slate-700">{contactRoleLabel(profile?.contact_role)}</p>
+        ) : null}
         {lead.company && lead.company !== lead.name ? (
           <p className="text-slate-600">{lead.company}</p>
         ) : null}
@@ -184,6 +187,9 @@ export function LeadWorkflow({
           ) : (
             <p className="text-lg font-semibold text-violet-900">{lead.email || "No email on file"}</p>
           )}
+          {profile?.listing_phone && profile.listing_phone !== lead.phone ? (
+            <p className="text-sm text-slate-600">Google listing phone: {profile.listing_phone}</p>
+          ) : null}
           {channel === "call" && lead.email ? (
             <p className="text-sm text-slate-700">{lead.email}</p>
           ) : null}

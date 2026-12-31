@@ -40,6 +40,8 @@ import { realWebsite, type WeakSignal } from "@/lib/hunter-site-audit";
 import { INGEST_MISCONFIGURED_DETAIL, ingestLead } from "@/lib/ingest-lead";
 import type { LeadFit, LeadProfile } from "@/lib/lead-profile";
 import { fetchPlaceDetails, placeDetailsToProfile, placesApiKey, type PlaceDetailsResult } from "@/lib/places";
+import { lookupPublicContact, type PublicContact } from "@/lib/hunter-contact";
+import { contactRoleLabel } from "@/lib/lead-profile";
 import { checkWebsite } from "@/lib/site-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseServiceConfigured } from "@/lib/supabase/env";
@@ -523,6 +525,7 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
 
   let posted = 0;
   let saveError = "";
+  const contactDeadline = Date.now() + 12_000;
   // The queue shows the newest first, so save the weakest listing last.
   for (const w of [...winners].reverse()) {
     const website = w.profile.website;
@@ -530,11 +533,32 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
     const rating = w.profile.rating;
     const reviews = w.profile.review_count ?? 0;
     const topFinding = w.signals[0]?.evidence;
+    let contact: PublicContact | null = null;
+    if (Date.now() < contactDeadline) {
+      try {
+        contact = await beforeDeadline(
+          lookupPublicContact({
+            businessName: w.name,
+            listingPhone: w.phone,
+            website,
+            city: cityForListing(w.profile.address, w.query),
+            brandedLinks: w.organic.branded_top_links,
+            search: (q, num) => cachedSearch(q, num, 1),
+          }),
+          contactDeadline,
+          null,
+        );
+      } catch {
+        contact = null;
+      }
+    }
+    const leadPhone = contact?.directPhone || w.phone;
+    const roleLabel = contact ? contactRoleLabel(contact.role) : null;
 
     const saved = await saveLead({
-      name: w.name,
+      name: contact?.name ?? w.name,
       company: w.name,
-      phone: w.phone,
+      phone: leadPhone,
       source: "hunter_weak_presence",
       external_id: `google_place:${w.placeId}`,
       notes: [
@@ -547,11 +571,26 @@ async function runPlacesSync(maxLeads: number, budgetMs: number): Promise<Hunter
         mapsUrl ? `Maps: ${mapsUrl}` : null,
         `Maps query: ${w.query}`,
         w.profile.address ? `Address: ${w.profile.address}` : null,
+        contact && roleLabel ? `Contact: ${contact.name} (${roleLabel})` : null,
+        contact?.directPhone ? `Direct phone: ${contact.directPhone}` : null,
+        contact?.directPhone ? `Listing phone: ${w.phone}` : null,
+        contact?.sourceUrl ? `Contact source: ${contact.sourceUrl}` : null,
         "Pipeline: outbound-crm weak-presence Leadfinder",
       ]
         .filter(Boolean)
         .join(" · "),
-      profile: { ...w.profile, hunter_resume_after: lastSearched },
+      profile: {
+        ...w.profile,
+        hunter_resume_after: lastSearched,
+        ...(contact
+          ? {
+              contact_name: contact.name,
+              contact_role: contact.role,
+              contact_source: contact.sourceUrl,
+              listing_phone: w.phone,
+            }
+          : {}),
+      },
     });
     if (saved.ok) posted++;
     else if (!saveError) saveError = saved.error;

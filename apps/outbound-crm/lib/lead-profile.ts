@@ -83,6 +83,12 @@ export interface LeadProfile {
   } | null;
   /** Sellable Nemo package ids inferred at hunt time. */
   service_packages?: string[] | null;
+  /** Person named as owner or marketing manager on a public page. */
+  contact_name?: string | null;
+  contact_role?: "owner" | "marketing_manager" | null;
+  contact_source?: string | null;
+  /** Google listing phone, kept when the lead phone is a published direct number. */
+  listing_phone?: string | null;
 }
 
 export interface PreCallGap {
@@ -90,6 +96,13 @@ export interface PreCallGap {
   severity: "critical" | "warning" | "info";
   title: string;
   talk_track: string;
+}
+
+/** Caller-facing label for a Hunter contact role. Safe to import in the browser. */
+export function contactRoleLabel(role: string | null | undefined): string | null {
+  if (role === "owner") return "Owner";
+  if (role === "marketing_manager") return "Marketing manager";
+  return null;
 }
 
 export function isLeadProfile(v: unknown): v is LeadProfile {
