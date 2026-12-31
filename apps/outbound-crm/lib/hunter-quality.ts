@@ -33,7 +33,8 @@ export type SkipReason =
   | "dead_website"
   | "chain"
   | "lead_gen"
-  | "already_ranking";
+  | "already_ranking"
+  | "healthy_site";
 
 const words = (s: string) =>
   s
